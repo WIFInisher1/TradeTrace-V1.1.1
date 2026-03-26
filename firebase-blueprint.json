@@ -1,0 +1,66 @@
+{
+  "entities": {
+    "users": {
+      "title": "User Profile",
+      "description": "Stores user profile information and subscription status.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "User's full name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User's email address."
+        },
+        "subscription": {
+          "type": "string",
+          "enum": ["no subscription", "basic plan", "pro plan"],
+          "description": "Current subscription plan."
+        },
+        "subscriptionDate": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Date when the subscription was last updated."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Date when the user account was created."
+        }
+      },
+      "required": ["name", "email", "subscription", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "users",
+      "description": "User profile document."
+    },
+    "/users/{userId}/subscriptions/{subscriptionId}": {
+      "schema": "object",
+      "description": "User's subscription status, synced from customers collection."
+    },
+    "/customers/{userId}/checkout_sessions/{sessionId}": {
+      "schema": "object",
+      "description": "Stripe checkout sessions created by the user."
+    },
+    "/customers/{userId}/payments/{paymentId}": {
+      "schema": "object",
+      "description": "One-time payments synced by Stripe."
+    },
+    "/customers/{userId}/subscriptions/{subscriptionId}": {
+      "schema": "object",
+      "description": "Active subscriptions synced by Stripe."
+    },
+    "/products/{productId}": {
+      "schema": "object",
+      "description": "Stripe products."
+    },
+    "/products/{productId}/prices/{priceId}": {
+      "schema": "object",
+      "description": "Stripe prices."
+    }
+  }
+}

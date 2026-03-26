@@ -1,0 +1,5 @@
+{
+  "name": "TradeTrace - Pro Trading Journal",
+  "description": "A sophisticated trading journal for retail traders featuring multiple journal management, calendar-based performance tracking, and AI-powered chart annotation using Gemini 2.5 Flash Image.",
+  "requestFramePermissions": []
+}

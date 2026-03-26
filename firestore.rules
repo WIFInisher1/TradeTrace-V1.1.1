@@ -1,0 +1,157 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId}
+    // Fields:
+    //   - name: string (required)
+    //   - email: string (required, email format)
+    //   - subscription: string (required, enum: ['no subscription', 'basic plan', 'pro plan'])
+    //   - subscriptionDate: string (optional, ISO 8601)
+    //   - createdAt: string (required, ISO 8601)
+    //
+    // Collection: users/{userId}/journals
+    // Document ID: {journalId}
+    // Fields:
+    //   - name: string (required)
+    //   - initialBalance: number (required)
+    //   - strategyDescription: string (optional)
+    //   - createdAt: string (required)
+    //
+    // Collection: users/{userId}/entries
+    // Document ID: {entryId}
+    // Fields:
+    //   - journalId: string (required)
+    //   - asset: string (required)
+    //   - type: string (required, 'long' | 'short')
+    //   - entryPrice: number (required)
+    //   - exitPrice: number (required)
+    //   - size: number (required)
+    //   - pnl: number (required)
+    //   - date: string (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.name is string && data.name.size() > 0 &&
+             isValidEmail(data.email) &&
+             data.subscription in ['no subscription', 'basic plan', 'pro plan'] &&
+             isValidDateString(data.createdAt);
+    }
+
+    function isValidJournal(data) {
+      return hasOnlyAllowedFields(['name', 'initialBalance', 'strategyDescription', 'createdAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.initialBalance is number &&
+             isValidDateString(data.createdAt) &&
+             (!('strategyDescription' in data) || data.strategyDescription is string);
+    }
+
+    function isValidEntry(data) {
+      return hasOnlyAllowedFields(['journalId', 'asset', 'type', 'entryPrice', 'exitPrice', 'size', 'pnl', 'date']) &&
+             data.journalId is string &&
+             data.asset is string && data.asset.size() > 0 &&
+             data.type in ['long', 'short'] &&
+             data.entryPrice is number &&
+             data.exitPrice is number &&
+             data.size is number &&
+             data.pnl is number &&
+             isValidDateString(data.date);
+    }
+
+    // ===============================================================
+    // Match Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data);
+
+      match /journals/{journalId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidJournal(request.resource.data);
+        allow update: if isOwner(userId) && isValidJournal(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /entries/{entryId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidEntry(request.resource.data);
+        allow update: if isOwner(userId) && isValidEntry(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /subscriptions/{subscriptionId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId);
+      }
+    }
+
+    match /customers/{userId} {
+      // Allow a user to read their own customer document
+      allow read: if request.auth != null && request.auth.uid == userId;
+
+      // Allow a user to create checkout sessions
+      match /checkout_sessions/{id} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // Allow a user to create portal sessions
+      match /portal_sessions/{id} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // ONE-TIME PAYMENTS (Stripe syncs charges here)
+      match /payments/{id} {
+        allow read: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // SUBSCRIPTIONS (Stripe syncs active subscriptions here)
+      match /subscriptions/{id} {
+        allow read: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    // STRIPE PRODUCT & PRICE SYNC (public read)
+    match /products/{productId} {
+      allow read: if true;
+
+      match /prices/{priceId} {
+        allow read: if true;
+      }
+    }
+  }
+}
