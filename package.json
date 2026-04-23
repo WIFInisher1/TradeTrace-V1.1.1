@@ -15,12 +15,14 @@
     "@types/express": "^5.0.6",
     "date-fns": "^4.1.0",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.3.2",
     "firebase": "^12.8.0",
     "firebase-admin": "^13.7.0",
+    "helmet": "^8.1.0",
     "lucide-react": "^0.562.0",
+    "motion": "^12.38.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
-    "stripe": "^20.4.1",
     "tsx": "^4.21.0"
   },
   "devDependencies": {

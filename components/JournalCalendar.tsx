@@ -8,11 +8,18 @@ import {
   isSameMonth, 
   isSameDay, 
   addMonths, 
-  endOfWeek 
+  endOfWeek,
+  differenceInDays,
+  startOfDay,
+  isAfter
 } from 'date-fns';
-import { Journal, TradeEntry } from '../types';
+import { Journal, TradeEntry, MonthlyReport } from '../types';
 import { DailyEntryModal } from './DailyEntryModal';
-import { subscribeToEntries, saveTradeEntry } from '../services/syncService';
+import { MonthlyReportModal } from './MonthlyReportModal';
+import { subscribeToEntries, saveTradeEntry, saveMonthlyReport, getMonthlyReport } from '../services/syncService';
+import { generateMonthlyReport } from '../services/geminiService';
+import { Book } from 'lucide-react';
+import { Button } from './Button';
 
 interface JournalCalendarProps {
   journal: Journal;
@@ -25,6 +32,8 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({ journal, favor
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [entries, setEntries] = useState<Record<string, TradeEntry>>({});
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isGeneratingReport, setIsGeneratingReport] = useState(false);
+  const [showReport, setShowReport] = useState<MonthlyReport | null>(null);
 
   useEffect(() => {
     const unsubscribe = subscribeToEntries(journal.id, (updatedEntries) => {
@@ -46,6 +55,47 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({ journal, favor
 
   const nextMonth = () => setCurrentMonth(addMonths(currentMonth, 1));
   const prevMonth = () => setCurrentMonth(addMonths(currentMonth, -1));
+
+  const handleGenerateReport = async () => {
+    const yearMonth = format(currentMonth, 'yyyy-MM');
+    
+    setIsGeneratingReport(true);
+    try {
+      // Re-enabled cache check: check if report already exists in Firestore
+      const existingReport = await getMonthlyReport(journal.id, yearMonth);
+      if (existingReport) {
+        setShowReport(existingReport);
+        setIsGeneratingReport(false);
+        return;
+      }
+
+      // Filter entries for the current month
+      const monthlyEntries = (Object.values(entries || {}) as TradeEntry[]).filter(entry => {
+        return isSameMonth(new Date(entry.date), currentMonth);
+      });
+
+      if (monthlyEntries.length === 0) {
+        alert("No trades found for this month to generate a report.");
+        return;
+      }
+
+      const reportText = await generateMonthlyReport(journal, monthlyEntries, format(currentMonth, 'MMMM yyyy'));
+      const newReport: MonthlyReport = {
+        journalId: journal.id,
+        yearMonth,
+        report: reportText,
+        generatedAt: new Date().toISOString()
+      };
+
+      await saveMonthlyReport(newReport);
+      setShowReport(newReport);
+    } catch (err) {
+      console.error("Report generation failed", err);
+      alert("Failed to generate monthly report. Please try again.");
+    } finally {
+      setIsGeneratingReport(false);
+    }
+  };
 
   // Fix: Object.values on Record can sometimes lose type information in certain TS environments. 
   // Casting to TradeEntry[] ensures 'entry' properties like 'date' and 'trades' are accessible 
@@ -70,6 +120,11 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({ journal, favor
     }
   };
 
+  const todayDate = startOfDay(new Date());
+  const currentMonthEnd = startOfDay(endOfMonth(currentMonth));
+  const isAvailable = !isAfter(currentMonthEnd, todayDate);
+  const daysUntilAvailable = differenceInDays(currentMonthEnd, todayDate);
+
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-slate-800/40 p-4 md:p-6 rounded-2xl border border-slate-800">
@@ -86,23 +141,48 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({ journal, favor
           </div>
         </div>
         
-        <div className="flex items-center justify-between lg:justify-end gap-4 md:gap-6">
-          <div className="text-left lg:text-right">
-            <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Month P/L</p>
-            <p className={`text-base md:text-xl font-bold ${totalMonthlyPL >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-              {totalMonthlyPL >= 0 ? '+' : ''}${totalMonthlyPL.toLocaleString()}
-            </p>
-          </div>
-          <div className="flex items-center bg-slate-900 border border-slate-700 rounded-lg p-1">
-            <button onClick={prevMonth} className="p-1.5 md:p-2 hover:bg-slate-800 rounded-md transition-colors">
-              <ChevronLeft className="w-4 h-4 md:w-5 md:h-5" />
-            </button>
-            <span className="px-2 md:px-4 font-semibold text-xs md:text-sm min-w-[100px] md:min-w-[120px] text-center">
-              {format(currentMonth, 'MMM yyyy')}
-            </span>
-            <button onClick={nextMonth} className="p-1.5 md:p-2 hover:bg-slate-800 rounded-md transition-colors">
-              <ChevronRight className="w-4 h-4 md:w-5 md:h-5" />
-            </button>
+        <div className="flex flex-col lg:items-end gap-2">
+          <Button 
+            onClick={handleGenerateReport}
+            disabled={isGeneratingReport || !isAvailable}
+            variant="ghost" 
+            className={`w-full lg:w-[180px] md:lg:w-[220px] h-10 md:h-12 font-black uppercase tracking-widest rounded-xl transition-all shadow-lg ${
+              isAvailable 
+                ? 'bg-yellow-500 hover:bg-yellow-600 text-slate-950 shadow-yellow-500/20' 
+                : 'bg-yellow-500/20 text-yellow-500/60 cursor-not-allowed border border-yellow-500/30 shadow-none'
+            }`}
+          >
+            {isGeneratingReport ? (
+              <Loader2 className="w-5 h-5 animate-spin" />
+            ) : !isAvailable ? (
+              <span className="text-[10px] md:text-xs">Report in {daysUntilAvailable} days</span>
+            ) : (
+              <>
+                <Book className="w-5 h-5 mr-2" />
+                Monthly Report
+              </>
+            )}
+          </Button>
+
+          <div className="flex items-center justify-between lg:justify-end gap-4 md:gap-6 w-full">
+            <div className="text-left lg:text-right shrink-0">
+              <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Month P/L</p>
+              <p className={`text-base md:text-xl font-bold ${totalMonthlyPL >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                {totalMonthlyPL >= 0 ? '+' : ''}${totalMonthlyPL.toLocaleString()}
+              </p>
+            </div>
+
+            <div className="flex items-center bg-slate-900 border border-slate-700 rounded-lg p-1 w-full lg:w-[180px] md:lg:w-[220px]">
+              <button onClick={prevMonth} className="p-1.5 md:p-2 hover:bg-slate-800 rounded-md transition-colors flex-1 md:flex-none">
+                <ChevronLeft className="w-4 h-4 md:w-5 md:h-5 mx-auto" />
+              </button>
+              <span className="px-2 md:px-4 font-semibold text-xs md:text-sm min-w-[100px] text-center flex-1">
+                {format(currentMonth, 'MMM yyyy')}
+              </span>
+              <button onClick={nextMonth} className="p-1.5 md:p-2 hover:bg-slate-800 rounded-md transition-colors flex-1 md:flex-none">
+                <ChevronRight className="w-4 h-4 md:w-5 md:h-5 mx-auto" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -184,8 +264,17 @@ export const JournalCalendar: React.FC<JournalCalendarProps> = ({ journal, favor
           initialData={entries[format(selectedDate, 'yyyy-MM-dd')]}
           initialBalance={journal.initialBalance}
           favoriteAssets={favoriteAssets}
+          journal={journal}
           onClose={() => setSelectedDate(null)}
           onSave={(entry) => handleUpdateEntry(format(selectedDate, 'yyyy-MM-dd'), entry)}
+        />
+      )}
+
+      {showReport && (
+        <MonthlyReportModal 
+          report={showReport.report}
+          monthYear={format(currentMonth, 'MMMM yyyy')}
+          onClose={() => setShowReport(null)}
         />
       )}
     </div>

@@ -2,6 +2,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Button } from './Button';
 import { uploadFileAndSync, deleteFileAndSync } from '../services/syncService';
+import { ConfirmationModal } from './ConfirmationModal';
 import { Upload, RefreshCw, Loader2, Trash2, Sparkles } from 'lucide-react';
 import { analyzeChartImage, ExtractedTradeInfo } from '../services/aiService';
 
@@ -15,6 +16,7 @@ interface ImageUploadProps {
 export const ImageUpload: React.FC<ImageUploadProps> = ({ tradeId, initialImage, onSave, notes }) => {
   const [image, setImage] = useState<string | null>(initialImage || null);
   const [isUploading, setIsUploading] = useState(false);
+  const [showConfirmDelete, setShowConfirmDelete] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -27,13 +29,17 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({ tradeId, initialImage,
       setIsUploading(true);
       const reader = new FileReader();
       reader.onloadend = async () => {
-        const base64 = reader.result as string;
+        const originalBase64 = reader.result as string;
+        
+        // Compress image before upload
+        const compressedBase64 = await compressImage(originalBase64);
+        
         try {
           // 1. Upload to storage
-          const downloadUrl = await uploadFileAndSync(tradeId, base64, { notes });
+          const downloadUrl = await uploadFileAndSync(tradeId, compressedBase64, { notes });
           
           // 2. AI Analysis
-          const aiData = await analyzeChartImage(base64);
+          const aiData = await analyzeChartImage(compressedBase64);
           
           setImage(downloadUrl);
           onSave(downloadUrl, aiData || undefined);
@@ -48,9 +54,46 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({ tradeId, initialImage,
     }
   };
 
+  const compressImage = (base64: string): Promise<string> => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.src = base64;
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const MAX_WIDTH = 1280;
+        const MAX_HEIGHT = 720;
+        let width = img.width;
+        let height = img.height;
+
+        if (width > height) {
+          if (width > MAX_WIDTH) {
+            height *= MAX_WIDTH / width;
+            width = MAX_WIDTH;
+          }
+        } else {
+          if (height > MAX_HEIGHT) {
+            width *= MAX_HEIGHT / height;
+            height = MAX_HEIGHT;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.7)); // 70% quality JPEG
+      };
+    });
+  };
+
   const handleDelete = async () => {
     if (!image) return;
+    setShowConfirmDelete(true);
+  };
+
+  const confirmDelete = async () => {
     setIsUploading(true);
+    setShowConfirmDelete(false);
     try {
       await deleteFileAndSync(tradeId);
       setImage(null);
@@ -64,6 +107,15 @@ export const ImageUpload: React.FC<ImageUploadProps> = ({ tradeId, initialImage,
 
   return (
     <div className="space-y-4">
+      {showConfirmDelete && (
+        <ConfirmationModal
+          title="Delete Photo?"
+          message="Are you sure you want to delete this chart screenshot? This action is permanent."
+          onConfirm={confirmDelete}
+          onCancel={() => setShowConfirmDelete(false)}
+          isLoading={isUploading}
+        />
+      )}
       <div className="flex flex-col items-center justify-center border-2 border-dashed border-slate-700 rounded-xl p-4 bg-slate-800/50 min-h-[200px]">
         {isUploading ? (
           <div className="flex flex-col items-center gap-3">

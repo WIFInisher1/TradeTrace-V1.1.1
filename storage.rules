@@ -1,0 +1,40 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.email == "vlad.mihai.matei@gmail.com" ||
+        request.auth.token.email == "horia.andrei.matei@gmail.com"
+      );
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isValidImage() {
+      return request.resource.size < 5 * 1024 * 1024 // 5MB limit
+          && request.resource.contentType.matches('image/.*');
+    }
+
+    // ===============================================================
+    // Match Rules
+    // ===============================================================
+
+    match /user_uploads/{uid}/{allPaths=**} {
+      // Users can always manage their own uploads based strictly on identity
+      // Admins have global override to prevent "stuck" files
+      allow read: if isOwner(uid) || isSuperAdmin();
+      allow create, update: if (isOwner(uid) || isSuperAdmin()) && isValidImage();
+      allow delete: if isOwner(uid) || isSuperAdmin();
+    }
+  }
+}

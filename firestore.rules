@@ -1,6 +1,11 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Global Safety Net: Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
     // ===============================================================
     // Assumed Data Model
     // ===============================================================
@@ -11,7 +16,7 @@ service cloud.firestore {
     //   - name: string (required)
     //   - email: string (required, email format)
     //   - subscription: string (required, enum: ['no subscription', 'basic plan', 'pro plan'])
-    //   - subscriptionDate: string (optional, ISO 8601)
+    //   - subscriptionUpdatedAt: string (optional, ISO 8601)
     //   - createdAt: string (required, ISO 8601)
     //
     // Collection: users/{userId}/journals
@@ -26,13 +31,20 @@ service cloud.firestore {
     // Document ID: {entryId}
     // Fields:
     //   - journalId: string (required)
-    //   - asset: string (required)
+    //   - asset: string (optional)
     //   - type: string (required, 'long' | 'short')
-    //   - entryPrice: number (required)
-    //   - exitPrice: number (required)
-    //   - size: number (required)
-    //   - pnl: number (required)
-    //   - date: string (required)
+    //   - entryPrice: number (optional)
+    //   - exitPrice: number (optional)
+    //   - size: number (optional)
+    //   - pnl: number (optional)
+    //   - date: string (optional, ISO 8601)
+    // Collection: users/{userId}/journals/{journalId}/monthlyReports
+    // Document ID: {reportId}
+    // Fields:
+    //   - journalId: string (required)
+    //   - yearMonth: string (required, YYYY-MM format)
+    //   - report: string (required)
+    //   - generatedAt: string (required, ISO 8601)
     //
     // ===============================================================
 
@@ -48,12 +60,31 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    function isSuperAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.email == "vlad.mihai.matei@gmail.com" ||
+        request.auth.token.email == "horia.andrei.matei@gmail.com"
+      );
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (isAuthenticated() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOwnerOrAdmin(userId) {
+      return isOwner(userId) || isAdmin();
+    }
+
     function isValidEmail(email) {
       return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
     }
 
     function isValidDateString(dateStr) {
       return dateStr is string && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    function isValidSimpleDateString(dateStr) {
+      return dateStr is string && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}$");
     }
 
     function hasOnlyAllowedFields(fields) {
@@ -64,94 +95,160 @@ service cloud.firestore {
     // Domain Validators
     // ===============================================================
 
+    function isUnchanged(field) {
+      return !(field in request.resource.data) || (field in resource.data && request.resource.data[field] == resource.data[field]);
+    }
+
+    function isUserUpdateAllowed() {
+      // Users can update their name and favorite assets, but NOT their subscription status
+      return isUnchanged('subscription') && 
+             isUnchanged('hasHadSubscription') && 
+             isUnchanged('gumroad_sale_id') &&
+             isUnchanged('createdAt');
+    }
+
     function isValidUser(data) {
-      return data.name is string && data.name.size() > 0 &&
-             isValidEmail(data.email) &&
-             data.subscription in ['no subscription', 'basic plan', 'pro plan'] &&
-             isValidDateString(data.createdAt);
+      // Name and Email are required but can be flexible on update if already present
+      let nameOk = data.get('name', '') is string;
+      let emailOk = data.get('email', '') is string;
+      let subOk = data.get('subscription', 'no subscription') in ['no subscription', 'basic plan', 'pro plan', 'free trial'];
+      
+      return nameOk && emailOk && subOk &&
+             (!('createdAt' in data) || isValidDateString(data.createdAt) || data.createdAt is timestamp) &&
+             (!('subscriptionUpdatedAt' in data) || isValidDateString(data.subscriptionUpdatedAt) || data.subscriptionUpdatedAt is timestamp) &&
+             (!('hasHadSubscription' in data) || data.hasHadSubscription is bool) &&
+             (!('gumroad_sale_id' in data) || data.gumroad_sale_id is string) &&
+             (!('totalFiles' in data) || data.totalFiles is number) &&
+             (!('latestFile' in data) || data.latestFile is map) &&
+             (!('lastSyncAt' in data) || data.lastSyncAt is timestamp) &&
+             (!('favouriteAssets' in data) || (data.favouriteAssets is list && data.favouriteAssets.size() < 50));
     }
 
     function isValidJournal(data) {
-      return hasOnlyAllowedFields(['name', 'initialBalance', 'strategyDescription', 'createdAt']) &&
-             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+      return data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
              data.initialBalance is number &&
-             isValidDateString(data.createdAt) &&
-             (!('strategyDescription' in data) || data.strategyDescription is string);
+             (isValidDateString(data.createdAt) || data.createdAt is timestamp) &&
+             (!('id' in data) || data.id is string) &&
+             (!('strategyDescription' in data) || (data.strategyDescription is string && data.strategyDescription.size() < 2000)) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp || isValidDateString(data.updatedAt));
     }
 
     function isValidEntry(data) {
-      return hasOnlyAllowedFields(['journalId', 'asset', 'type', 'entryPrice', 'exitPrice', 'size', 'pnl', 'date']) &&
-             data.journalId is string &&
-             data.asset is string && data.asset.size() > 0 &&
-             data.type in ['long', 'short'] &&
-             data.entryPrice is number &&
-             data.exitPrice is number &&
-             data.size is number &&
-             data.pnl is number &&
-             isValidDateString(data.date);
+      return data.journalId is string &&
+             isValidSimpleDateString(data.date) &&
+             (!('id' in data) || data.id is string) &&
+             (!('trades' in data) || data.trades is list) &&
+             (!('notes' in data) || data.notes is string) &&
+             (!('screenshot' in data) || data.screenshot is string) &&
+             (!('editedScreenshot' in data) || data.editedScreenshot is string) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp || isValidDateString(data.updatedAt));
+    }
+
+    function isValidTrade(data) {
+      return (!('id' in data) || data.id is string) &&
+             (!('asset' in data) || data.asset is string) &&
+             (!('entry' in data) || data.entry is number) &&
+             (!('stopLoss' in data) || data.stopLoss is number) &&
+             (!('takeProfit' in data) || data.takeProfit is number) &&
+             (!('riskPercent' in data) || data.riskPercent is number) &&
+             (!('profit' in data) || data.profit is number) &&
+             (!('type' in data) || data.type is string) &&
+             (!('notes' in data) || data.notes is string) &&
+             (!('screenshot' in data) || data.screenshot is string) &&
+             (!('status' in data) || data.status is string) &&
+             (!('closedBy' in data) || data.closedBy is string) &&
+             (!('exitPrice' in data) || data.exitPrice is number) &&
+             (!('exitTime' in data) || data.exitTime is string) &&
+             (!('timeStamp' in data) || data.timeStamp is string) &&
+             (!('aiReport' in data) || data.aiReport is string) &&
+             (!('partials' in data) || data.partials is list) &&
+             (!('stopLossHistory' in data) || data.stopLossHistory is list) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp || isValidDateString(data.updatedAt));
+    }
+
+    function isValidPartial(data) {
+      return (!('id' in data) || data.id is string) &&
+             (!('percentage' in data) || data.percentage is number) &&
+             (!('price' in data) || data.price is number) &&
+             (!('profit' in data) || data.profit is number) &&
+             (!('tradeId' in data) || data.tradeId is string) &&
+             (!('exitTime' in data) || data.exitTime is string) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp || isValidDateString(data.updatedAt));
+    }
+
+    function isValidSL(data) {
+      return (!('id' in data) || data.id is string) &&
+             (!('price' in data) || data.price is number) &&
+             (!('isHit' in data) || data.isHit is bool) &&
+             (!('tradeId' in data) || data.tradeId is string) &&
+             (!('timestamp' in data) || data.timestamp is string) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp || isValidDateString(data.updatedAt));
     }
 
     // ===============================================================
     // Match Rules
     // ===============================================================
 
+    function isValidMonthlyReport(data) {
+      return data.journalId is string &&
+             data.yearMonth is string && data.yearMonth.matches("^\\d{4}-\\d{2}$") &&
+             data.report is string && data.report.size() < 10000 &&
+             isValidDateString(data.generatedAt);
+    }
+
     match /users/{userId} {
-      allow read: if isOwner(userId);
-      allow create: if isOwner(userId) && isValidUser(request.resource.data);
-      allow update: if isOwner(userId) && isValidUser(request.resource.data);
+      allow read: if isOwnerOrAdmin(userId);
+      allow create: if isOwnerOrAdmin(userId) && (isAdmin() || isValidUser(request.resource.data));
+      allow update: if isOwnerOrAdmin(userId) && (isAdmin() || (isValidUser(request.resource.data) && isUserUpdateAllowed()));
 
       match /journals/{journalId} {
-        allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidJournal(request.resource.data);
-        allow update: if isOwner(userId) && isValidJournal(request.resource.data);
-        allow delete: if isOwner(userId);
+        allow read: if isOwnerOrAdmin(userId);
+        allow create: if isOwnerOrAdmin(userId) && (isAdmin() || isValidJournal(request.resource.data));
+        allow update: if isOwnerOrAdmin(userId) && (isAdmin() || isValidJournal(request.resource.data));
+        allow delete: if isOwnerOrAdmin(userId);
+
+        match /monthlyReports/{reportId} {
+          allow read: if isOwnerOrAdmin(userId);
+          allow create, update: if isOwnerOrAdmin(userId) && (isAdmin() || isValidMonthlyReport(request.resource.data));
+          allow delete: if isOwnerOrAdmin(userId);
+        }
       }
 
       match /entries/{entryId} {
-        allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidEntry(request.resource.data);
-        allow update: if isOwner(userId) && isValidEntry(request.resource.data);
-        allow delete: if isOwner(userId);
+        allow read: if isOwnerOrAdmin(userId);
+        allow create: if isOwnerOrAdmin(userId) && (isAdmin() || isValidEntry(request.resource.data));
+        allow update: if isOwnerOrAdmin(userId) && (isAdmin() || isValidEntry(request.resource.data));
+        allow delete: if isOwnerOrAdmin(userId);
       }
 
-      match /subscriptions/{subscriptionId} {
-        allow read: if isOwner(userId);
-        allow create, update: if isOwner(userId);
-      }
-    }
-
-    match /customers/{userId} {
-      // Allow a user to read their own customer document
-      allow read: if request.auth != null && request.auth.uid == userId;
-
-      // Allow a user to create checkout sessions
-      match /checkout_sessions/{id} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+      match /files/{fileId} {
+        allow read: if isOwnerOrAdmin(userId);
+        allow create: if isOwnerOrAdmin(userId);
+        allow update: if isOwnerOrAdmin(userId);
+        allow delete: if isOwnerOrAdmin(userId);
       }
 
-      // Allow a user to create portal sessions
-      match /portal_sessions/{id} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+      match /Trade/{tradeId} {
+        allow read: if isOwnerOrAdmin(userId);
+        allow create, update: if isOwnerOrAdmin(userId) && (isAdmin() || isValidTrade(request.resource.data));
+        allow delete: if isOwnerOrAdmin(userId);
       }
 
-      // ONE-TIME PAYMENTS (Stripe syncs charges here)
-      match /payments/{id} {
-        allow read: if request.auth != null && request.auth.uid == userId;
+      match /PartialProfit/{partialId} {
+        allow read: if isOwnerOrAdmin(userId);
+        allow create, update: if isOwnerOrAdmin(userId) && (isAdmin() || isValidPartial(request.resource.data));
+        allow delete: if isOwnerOrAdmin(userId);
       }
 
-      // SUBSCRIPTIONS (Stripe syncs active subscriptions here)
-      match /subscriptions/{id} {
-        allow read: if request.auth != null && request.auth.uid == userId;
+      match /StopLossLevel/{slId} {
+        allow read: if isOwnerOrAdmin(userId);
+        allow create, update: if isOwnerOrAdmin(userId) && (isAdmin() || isValidSL(request.resource.data));
+        allow delete: if isOwnerOrAdmin(userId);
       }
     }
 
-    // STRIPE PRODUCT & PRICE SYNC (public read)
-    match /products/{productId} {
-      allow read: if true;
-
-      match /prices/{priceId} {
-        allow read: if true;
-      }
+    match /admins/{adminId} {
+      allow read, write: if isSuperAdmin();
     }
   }
 }

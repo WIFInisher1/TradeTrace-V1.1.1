@@ -12,7 +12,7 @@ import {
   signInWithPopup
 } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
-import { TrendingUp, Mail, Lock, User, ArrowRight, AlertCircle, MailCheck, KeyRound, CheckCircle2, ChevronLeft } from 'lucide-react';
+import { TrendingUp, Mail, Lock, User, ArrowRight, AlertCircle, MailCheck, KeyRound, CheckCircle2, ChevronLeft, Eye, EyeOff, Star, X } from 'lucide-react';
 import { Logo } from './Logo';
 import { Button } from './Button';
 
@@ -27,7 +27,12 @@ const GoogleIcon = () => (
 
 type AuthView = 'login' | 'signup' | 'verification' | 'forgotPassword' | 'resetSent';
 
-export const Auth: React.FC = () => {
+interface AuthProps {
+  onOpenFAQ?: () => void;
+  onClose?: () => void;
+}
+
+export const Auth: React.FC<AuthProps> = ({ onOpenFAQ, onClose }) => {
   const [view, setView] = useState<AuthView>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -36,6 +41,8 @@ export const Auth: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [registeredEmail, setRegisteredEmail] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const ensureUserDocument = async (uid: string, userData: { name: string; email: string }) => {
     const userDocRef = doc(db, 'users', uid);
@@ -149,148 +156,159 @@ export const Auth: React.FC = () => {
 
   if (view === 'verification') {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-slate-950">
-        <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-10 shadow-2xl animate-in zoom-in-95 duration-300 text-center">
-          <div className="flex justify-center mb-6">
-            <div className="p-4 bg-blue-600/20 rounded-full">
-              <MailCheck className="w-12 h-12 text-blue-500" />
-            </div>
-          </div>
-          <h2 className="text-2xl font-bold text-white mb-4">Verify your email</h2>
-          <p className="text-slate-400 mb-8 leading-relaxed">
-            We have sent you a verification email to <span className="text-blue-400 font-bold">{registeredEmail}</span>. 
-            Verify it and log in.
-          </p>
-          <Button 
-            onClick={() => {
-              setView('login');
-              setEmail(registeredEmail);
-              setPassword('');
-            }}
-            className="w-full py-4"
+      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-[2.5rem] p-10 shadow-2xl relative text-center">
+        {onClose && (
+          <button 
+            onClick={onClose}
+            className="absolute top-6 right-6 p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition-colors z-10"
           >
-            Go to Login
-          </Button>
-          <p className="mt-6 text-xs text-slate-500 font-medium">
-            Didn't receive the email? Check your spam folder.
-          </p>
+            <X className="w-5 h-5" />
+          </button>
+        )}
+        <div className="flex justify-center mb-6">
+          <div className="p-4 bg-blue-600/20 rounded-full">
+            <MailCheck className="w-12 h-12 text-blue-500" />
+          </div>
         </div>
+        <h2 className="text-2xl font-bold text-white mb-4">Verify your email</h2>
+        <p className="text-slate-400 mb-8 leading-relaxed">
+          We have sent you a verification email to <span className="text-blue-400 font-bold">{registeredEmail}</span>. 
+          Verify it and log in.
+        </p>
+        <Button 
+          onClick={() => {
+            setView('login');
+            setEmail(registeredEmail);
+            setPassword('');
+          }}
+          className="w-full py-4"
+        >
+          Go to Login
+        </Button>
       </div>
     );
   }
 
   if (view === 'resetSent') {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-slate-950">
-        <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-10 shadow-2xl animate-in zoom-in-95 duration-300 text-center">
-          <div className="flex justify-center mb-6">
-            <div className="p-4 bg-emerald-600/20 rounded-full">
-              <CheckCircle2 className="w-12 h-12 text-emerald-500" />
-            </div>
-          </div>
-          <h2 className="text-2xl font-bold text-white mb-4">Link Sent!</h2>
-          <p className="text-slate-400 mb-8 leading-relaxed">
-            We sent you a password change link to <span className="text-blue-400 font-bold">{registeredEmail}</span>.
-          </p>
-          <Button 
-            onClick={() => {
-              setView('login');
-              setPassword('');
-            }}
-            className="w-full py-4"
+      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-[2.5rem] p-10 shadow-2xl relative text-center">
+        {onClose && (
+          <button 
+            onClick={onClose}
+            className="absolute top-6 right-6 p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition-colors z-10"
           >
-            Back to Sign In
-          </Button>
+            <X className="w-5 h-5" />
+          </button>
+        )}
+        <div className="flex justify-center mb-6">
+          <div className="p-4 bg-emerald-600/20 rounded-full">
+            <CheckCircle2 className="w-12 h-12 text-emerald-500" />
+          </div>
         </div>
+        <h2 className="text-2xl font-bold text-white mb-4">Link Sent!</h2>
+        <p className="text-slate-400 mb-8 leading-relaxed">
+          We sent you a password change link to <span className="text-blue-400 font-bold">{registeredEmail}</span>.
+        </p>
+        <Button 
+          onClick={() => {
+            setView('login');
+            setPassword('');
+          }}
+          className="w-full py-4"
+        >
+          Back to Sign In
+        </Button>
       </div>
     );
   }
 
   if (view === 'forgotPassword') {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-slate-950">
-        <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl animate-in zoom-in-95 duration-300">
+      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-[2.5rem] p-8 shadow-2xl relative">
+        {onClose && (
           <button 
-            onClick={() => setView('login')}
-            className="flex items-center gap-2 text-slate-500 hover:text-white text-sm mb-6 transition-colors"
+            onClick={onClose}
+            className="absolute top-6 right-6 p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition-colors z-10"
           >
-            <ChevronLeft className="w-4 h-4" />
-            Back to login
+            <X className="w-5 h-5" />
           </button>
-          <div className="mb-8 text-center">
-            <div className="inline-block p-3 bg-slate-800 rounded-2xl mb-4">
-              <KeyRound className="w-8 h-8 text-blue-500" />
+        )}
+        <button 
+          onClick={() => setView('login')}
+          className="flex items-center gap-2 text-slate-500 hover:text-white text-sm mb-6 transition-colors"
+        >
+          <ChevronLeft className="w-4 h-4" />
+          Back to login
+        </button>
+        <div className="mb-8 text-center">
+          <div className="inline-block p-3 bg-slate-800 rounded-2xl mb-4">
+            <KeyRound className="w-8 h-8 text-blue-500" />
+          </div>
+          <h2 className="text-2xl font-bold text-white mb-2">Forgot Password?</h2>
+          <p className="text-slate-400 text-sm">
+            Enter your email and we'll send you a link to reset your password.
+          </p>
+        </div>
+
+        <form onSubmit={handleResetPassword} className="space-y-5">
+          {error && (
+            <div className="flex items-center gap-2 p-4 bg-rose-500/10 border border-rose-500/20 rounded-xl text-rose-500 text-sm">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
             </div>
-            <h2 className="text-2xl font-bold text-white mb-2">Forgot Password?</h2>
-            <p className="text-slate-400 text-sm">
-              Enter your email and we'll send you a link to reset your password.
-            </p>
+          )}
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-500 uppercase ml-1">Email Address</label>
+            <div className="relative">
+              <Mail className="absolute left-3 top-3 w-5 h-5 text-slate-500" />
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="trader@example.com"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-11 pr-4 py-3 text-slate-100 focus:ring-2 focus:ring-blue-500 outline-none transition-all placeholder:text-slate-700"
+              />
+            </div>
           </div>
 
-          <form onSubmit={handleResetPassword} className="space-y-5">
-            {error && (
-              <div className="flex items-center gap-2 p-4 bg-rose-500/10 border border-rose-500/20 rounded-xl text-rose-500 text-sm animate-in shake-in duration-300">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-500 uppercase ml-1">Email Address</label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-3 w-5 h-5 text-slate-500" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="trader@example.com"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-11 pr-4 py-3 text-slate-100 focus:ring-2 focus:ring-blue-500 outline-none transition-all placeholder:text-slate-700"
-                />
-              </div>
-            </div>
-
-            <Button 
-              type="submit" 
-              isLoading={isLoading} 
-              className="w-full py-4 text-base mt-2"
-            >
-              Get Reset Link
-              <ArrowRight className="w-5 h-5" />
-            </Button>
-          </form>
-        </div>
+          <Button 
+            type="submit" 
+            isLoading={isLoading} 
+            className="w-full py-4 text-base mt-2"
+          >
+            Get Reset Link
+            <ArrowRight className="w-5 h-5" />
+          </Button>
+        </form>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-slate-950">
-      <div className="flex items-center gap-3 mb-8 animate-in fade-in slide-in-from-top-4 duration-700">
-        <div className="p-2 bg-blue-600 rounded-xl shadow-lg shadow-blue-900/40">
-          <Logo className="text-white w-8 h-8" />
+    <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-[2.5rem] p-6 md:p-8 shadow-2xl relative animate-in zoom-in-95 duration-300">
+      {onClose && (
+        <button 
+          onClick={onClose}
+          className="absolute top-5 right-5 p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition-colors z-10"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      )}
+      <div className="flex flex-col items-center gap-4 mb-6">
+        <div className="p-2.5 bg-blue-600 rounded-2xl shadow-lg shadow-blue-900/40">
+          <Logo className="text-white w-7 h-7" />
         </div>
-        <div>
-          <h1 className="text-3xl font-extrabold text-white tracking-tight">TradeTrace</h1>
-          <p className="text-slate-400 text-sm font-medium">Pro Trading Journal</p>
+        <div className="text-center">
+          <h1 className="text-2xl font-extrabold text-white tracking-tight leading-none mb-1">TradeTrace</h1>
+          <p className="text-slate-400 text-[10px] font-medium uppercase tracking-widest">Pro Journaling</p>
         </div>
       </div>
 
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl animate-in zoom-in-95 duration-300">
-        <div className="mb-8">
-          <h2 className="text-2xl font-bold text-white mb-2">
-            {view === 'login' ? 'Welcome Back' : 'Join TradeTrace'}
-          </h2>
-          <p className="text-slate-400 text-sm">
-            {view === 'login' 
-              ? 'Log in to your account to continue tracking your edge.' 
-              : 'Create a pro journal and start documenting your capabilities.'}
-          </p>
-        </div>
-
-        <form onSubmit={handleAuth} className="space-y-5">
+        <form onSubmit={handleAuth} className="space-y-4">
           {error && (
-            <div className="flex items-center gap-2 p-4 bg-rose-500/10 border border-rose-500/20 rounded-xl text-rose-500 text-sm animate-in shake-in duration-300">
+            <div className="flex items-center gap-2 p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-rose-500 text-xs">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
@@ -344,13 +362,20 @@ export const Auth: React.FC = () => {
             <div className="relative">
               <Lock className="absolute left-3 top-3 w-5 h-5 text-slate-500" />
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-11 pr-4 py-3 text-slate-100 focus:ring-2 focus:ring-blue-500 outline-none transition-all placeholder:text-slate-700"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-11 pr-12 py-3 text-slate-100 focus:ring-2 focus:ring-blue-500 outline-none transition-all placeholder:text-slate-700"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3 top-3 text-slate-500 hover:text-slate-300 transition-colors"
+              >
+                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              </button>
             </div>
           </div>
 
@@ -360,13 +385,20 @@ export const Auth: React.FC = () => {
               <div className="relative">
                 <Lock className="absolute left-3 top-3 w-5 h-5 text-slate-500" />
                 <input
-                  type="password"
+                  type={showConfirmPassword ? "text" : "password"}
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-11 pr-4 py-3 text-slate-100 focus:ring-2 focus:ring-blue-500 outline-none transition-all placeholder:text-slate-700"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-11 pr-12 py-3 text-slate-100 focus:ring-2 focus:ring-blue-500 outline-none transition-all placeholder:text-slate-700"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  className="absolute right-3 top-3 text-slate-500 hover:text-slate-300 transition-colors"
+                >
+                  {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                </button>
               </div>
             </div>
           )}
@@ -381,37 +413,44 @@ export const Auth: React.FC = () => {
           </Button>
         </form>
 
-        <div className="mt-6 flex items-center gap-4">
+        <div className="mt-4 flex items-center gap-3">
           <div className="h-px flex-1 bg-slate-800"></div>
           <span className="text-[10px] font-bold text-slate-600 uppercase tracking-widest">Or continue with</span>
           <div className="h-px flex-1 bg-slate-800"></div>
         </div>
-
+        
         <button
           onClick={handleGoogleSignIn}
           disabled={isLoading}
-          className="w-full mt-6 flex items-center justify-center gap-3 py-3.5 bg-white hover:bg-slate-100 text-slate-900 font-bold rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full mt-4 flex items-center justify-center gap-3 py-3 bg-white hover:bg-slate-100 text-slate-900 font-bold rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm"
         >
           <GoogleIcon />
           <span>Google</span>
         </button>
 
-        <div className="mt-8 text-center">
+        <div className="mt-6 text-center flex flex-col items-center gap-3">
           <button 
             onClick={() => {
               setView(view === 'login' ? 'signup' : 'login');
               setError(null);
             }}
-            className="text-sm font-medium text-slate-400 hover:text-blue-500 transition-colors"
+            className="text-xs font-medium text-slate-400 hover:text-blue-500 transition-colors"
           >
             {view === 'login' ? "Don't have an account? Sign up" : "Already have an account? Sign in"}
           </button>
+          
+          <a 
+            href="#" 
+            onClick={(e) => {
+              e.preventDefault();
+              onOpenFAQ?.();
+            }}
+            className="inline-flex items-center gap-2 text-[9px] font-bold text-slate-600 uppercase tracking-widest hover:text-blue-500 transition-colors"
+          >
+            <Star className="w-3 h-3" />
+            View FAQ
+          </a>
         </div>
       </div>
-      
-      <p className="mt-12 text-slate-600 text-[10px] uppercase font-bold tracking-widest">
-        Professional Data Sovereignty Ensured
-      </p>
-    </div>
-  );
-};
+    );
+  };

@@ -2,65 +2,62 @@
   "entities": {
     "users": {
       "title": "User Profile",
-      "description": "Stores user profile information and subscription status.",
+      "description": "Stores user profile information, subscription status, and sync metrics.",
       "type": "object",
       "properties": {
-        "name": {
-          "type": "string",
-          "description": "User's full name."
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "description": "User's email address."
-        },
-        "subscription": {
-          "type": "string",
-          "enum": ["no subscription", "basic plan", "pro plan"],
-          "description": "Current subscription plan."
-        },
-        "subscriptionDate": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Date when the subscription was last updated."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Date when the user account was created."
-        }
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "subscription": { "type": "string", "enum": ["no subscription", "basic plan", "pro plan"] },
+        "subscriptionUpdatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "totalFiles": { "type": "number" },
+        "latestFile": { "type": "object" },
+        "lastSyncAt": { "type": "string", "format": "date-time" },
+        "favouriteAssets": { "type": "array", "items": { "type": "string" } }
       },
       "required": ["name", "email", "subscription", "createdAt"]
+    },
+    "entries": {
+      "title": "Trade Entry",
+      "description": "Stores daily trade entries containing multiple trades.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "journalId": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "trades": { "type": "array", "items": { "$ref": "Trade" } },
+        "notes": { "type": "string" },
+        "screenshot": { "type": "string" },
+        "editedScreenshot": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "journalId", "date"]
+    },
+    "Trade": {
+      "title": "Individual Trade",
+      "description": "Stores details of a single trade execution.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "asset": { "type": "string" },
+        "type": { "type": "string", "enum": ["Long", "Short"] },
+        "entry": { "type": "number" },
+        "stopLoss": { "type": "number" },
+        "takeProfit": { "type": "number" },
+        "riskPercent": { "type": "number" },
+        "profit": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "timeStamp": { "type": "string" }
+      }
     }
   },
   "firestore": {
-    "/users/{userId}": {
-      "schema": "users",
-      "description": "User profile document."
-    },
-    "/users/{userId}/subscriptions/{subscriptionId}": {
-      "schema": "object",
-      "description": "User's subscription status, synced from customers collection."
-    },
-    "/customers/{userId}/checkout_sessions/{sessionId}": {
-      "schema": "object",
-      "description": "Stripe checkout sessions created by the user."
-    },
-    "/customers/{userId}/payments/{paymentId}": {
-      "schema": "object",
-      "description": "One-time payments synced by Stripe."
-    },
-    "/customers/{userId}/subscriptions/{subscriptionId}": {
-      "schema": "object",
-      "description": "Active subscriptions synced by Stripe."
-    },
-    "/products/{productId}": {
-      "schema": "object",
-      "description": "Stripe products."
-    },
-    "/products/{productId}/prices/{priceId}": {
-      "schema": "object",
-      "description": "Stripe prices."
-    }
+    "/users/{userId}": { "schema": "users", "description": "User profile." },
+    "/users/{userId}/journals/{journalId}": { "schema": "object", "description": "Trading journals." },
+    "/users/{userId}/entries/{entryId}": { "schema": "entries", "description": "Daily trade entries." },
+    "/users/{userId}/Trade/{tradeId}": { "schema": "Trade", "description": "Granular trade records." },
+    "/users/{userId}/PartialProfit/{pId}": { "schema": "object", "description": "Partial profit takes." },
+    "/users/{userId}/StopLossLevel/{slId}": { "schema": "object", "description": "Stop loss level history." },
+    "/users/{userId}/files/{fileId}": { "schema": "object", "description": "Uploaded file metadata." }
   }
 }

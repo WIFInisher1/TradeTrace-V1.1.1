@@ -1,10 +1,13 @@
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { X, ClipboardList, Plus, Trash2, Crosshair, Check, ChevronLeft, Image as ImageIcon, MessageSquare, Edit2, Trophy, Star, ShieldCheck, Percent, Scale, AlertCircle, History, Settings, Clock, Sparkles } from 'lucide-react';
+import { X, ClipboardList, Plus, Trash2, Crosshair, Check, ChevronLeft, ChevronDown, ChevronUp, Image as ImageIcon, MessageSquare, Edit2, Trophy, Star, ShieldCheck, Percent, Scale, AlertCircle, History, Settings, Clock, Sparkles } from 'lucide-react';
 import { Button } from './Button';
 import { ImageUpload } from './ImageUpload';
-import { TradeEntry, Trade, PartialProfit, StopLossLevel } from '../types';
+import { TradeEntry, Trade, PartialProfit, StopLossLevel, Journal } from '../types';
 import { deleteFileAndSync, updateFileMetadata, deleteTrade, toggleFavoriteAsset } from '../services/syncService';
+import { ConfirmationModal } from './ConfirmationModal';
+import { analyzeTrade } from '../services/geminiService';
+import { Loader2 } from 'lucide-react';
 
 const POPULAR_ASSETS = [
   'EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD', 'EURGBP', 'EURJPY', 'GBPJPY', 'AUDJPY', 'EURAUD', 'EURCAD', 'GBPCAD',
@@ -18,11 +21,12 @@ interface DailyEntryModalProps {
   initialData?: TradeEntry;
   initialBalance: number;
   favoriteAssets: string[];
+  journal: Journal;
   onClose: () => void;
   onSave: (entry: TradeEntry) => void;
 }
 
-export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialData, initialBalance, favoriteAssets, onClose, onSave }) => {
+export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialData, initialBalance, favoriteAssets, journal, onClose, onSave }) => {
   const [trades, setTrades] = useState<Trade[]>(initialData?.trades || []);
   const [selectedTradeId, setSelectedTradeId] = useState<string | null>(null);
   const [isAddingTrade, setIsAddingTrade] = useState(false);
@@ -38,6 +42,12 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
   const [showAlteredSLForm, setShowAlteredSLForm] = useState(false);
   const [newSLPrice, setNewSLPrice] = useState('');
   const [riskMode, setRiskMode] = useState<'percent' | 'dollar'>('percent');
+  const [tradeToDelete, setTradeToDelete] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [isAnalyzingTrade, setIsAnalyzingTrade] = useState(false);
+  const [isReportExpanded, setIsReportExpanded] = useState(true);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [editingPartialId, setEditingPartialId] = useState<string | null>(null);
 
   const assetDropdownRef = useRef<HTMLDivElement>(null);
   const isDirtyRef = useRef(false);
@@ -61,7 +71,8 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
       date,
       trades,
       notes: initialData?.notes || '',
-      screenshot: initialData?.screenshot || ''
+      screenshot: initialData?.screenshot || '',
+      editedScreenshot: initialData?.editedScreenshot || ''
     });
     isDirtyRef.current = false;
   }, [trades, date, initialData, onSave]);
@@ -72,8 +83,49 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
   }, [handleManualSave]);
 
   const handleCloseModal = () => {
-    handleManualSave();
+    let finalTrades = trades;
+    let shouldSave = isDirtyRef.current;
+
+    if (isAddingTrade) {
+      const isFormEmpty = !newTrade.asset.trim() && !newTrade.entry && !newTrade.stopLoss && !newTrade.takeProfit;
+      if (!isFormEmpty) {
+        const errors = validateTrade(newTrade);
+        if (errors.length > 0) {
+          setFormError(errors[0]);
+          return;
+        }
+        finalTrades = handleConfirmTrade();
+        shouldSave = true;
+      }
+    } else if (isEditingSelected && tempEditTrade) {
+      const errors = validateTrade(tempEditTrade);
+      if (errors.length > 0) {
+        setFormError(errors[0]);
+        return;
+      }
+      finalTrades = commitEditTrade();
+      shouldSave = true;
+    }
+    
+    if (shouldSave) {
+      onSave({
+        id: entryIdRef.current,
+        journalId: initialData?.journalId || '',
+        date,
+        trades: finalTrades,
+        notes: initialData?.notes || '',
+        screenshot: initialData?.screenshot || '',
+        editedScreenshot: initialData?.editedScreenshot || ''
+      });
+      isDirtyRef.current = false;
+    }
+    setEditingPartialId(null);
     onClose();
+  };
+
+  const validateTrade = (trade: { asset: string, entry: string, stopLoss: string, takeProfit: string }) => {
+    // All fields are now optional as per user request
+    return [];
   };
 
   const [newTrade, setNewTrade] = useState({
@@ -195,6 +247,13 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
   };
 
   const handleConfirmTrade = () => {
+    const errors = validateTrade(newTrade);
+    if (errors.length > 0) {
+      setFormError(errors[0]);
+      return trades;
+    }
+    setFormError(null);
+
     const { side, profit } = calculateTradeResult({ ...newTrade, status: 'open' });
     const trade: Trade = {
       id: Math.random().toString(36).substr(2, 9),
@@ -212,9 +271,11 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
       status: 'open',
       timeStamp: newTrade.timeStamp || '00:00'
     };
-    setTrades([...trades, trade]);
+    const nextTrades = [...trades, trade];
+    setTrades(nextTrades);
     isDirtyRef.current = true;
     resetAddForm();
+    return nextTrades;
   };
 
   const resetAddForm = () => {
@@ -222,6 +283,7 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
     setAssetSearch('');
     setIsAddingTrade(false);
     setShowAssetList(false);
+    setFormError(null);
   };
 
   const startEditingTrade = (trade: Trade) => {
@@ -239,7 +301,15 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
   };
 
   const commitEditTrade = () => {
-    if (!tempEditTrade || !selectedTradeId) return;
+    if (!tempEditTrade || !selectedTradeId) return trades;
+    
+    const errors = validateTrade(tempEditTrade);
+    if (errors.length > 0) {
+      setFormError(errors[0]);
+      return trades;
+    }
+    setFormError(null);
+
     const currentTrade = trades.find(t => t.id === selectedTradeId);
     const { side, profit } = calculateTradeResult({
       ...tempEditTrade,
@@ -248,7 +318,7 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
       status: currentTrade?.status,
       exitPrice: currentTrade?.exitPrice
     });
-    updateTradeContent(selectedTradeId, {
+    const nextTrades = updateTradeContent(selectedTradeId, {
       asset: tempEditTrade.asset,
       type: side,
       entry: parseFloat(tempEditTrade.entry) || 0,
@@ -262,24 +332,38 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
     setTempEditTrade(null);
     setShowAssetList(false);
     setAssetSearch('');
+    return nextTrades;
   };
 
   const removeTrade = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const tradeToRemove = trades.find(t => t.id === id);
-    if (tradeToRemove?.screenshot) {
-      await deleteFileAndSync(id);
+    setTradeToDelete(id);
+  };
+
+  const handleConfirmDeleteTrade = async () => {
+    if (!tradeToDelete) return;
+    setIsDeleting(true);
+    try {
+      const tradeToRemove = trades.find(t => t.id === tradeToDelete);
+      if (tradeToRemove?.screenshot) {
+        await deleteFileAndSync(tradeToDelete);
+      }
+      await deleteTrade(tradeToDelete);
+      setTrades(prev => prev.filter(t => t.id !== tradeToDelete));
+      isDirtyRef.current = true;
+      if (selectedTradeId === tradeToDelete) setSelectedTradeId(null);
+    } catch (err) {
+      console.error("Delete failed", err);
+    } finally {
+      setIsDeleting(false);
+      setTradeToDelete(null);
     }
-    await deleteTrade(id);
-    setTrades(prev => prev.filter(t => t.id !== id));
-    isDirtyRef.current = true;
-    if (selectedTradeId === id) setSelectedTradeId(null);
   };
 
   const updateTradeContent = (id: string, updates: Partial<Trade> & { result?: 'Win' | 'Loss' }) => {
     isDirtyRef.current = true;
     const { result: forcedResult, ...tradeUpdates } = updates;
-    setTrades(prev => prev.map(t => {
+    const nextTrades = trades.map(t => {
       if (t.id === id) {
         const merged = { ...t, ...tradeUpdates };
         const resultCalc = calculateTradeResult({
@@ -307,7 +391,9 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
         return { ...merged, type: resultCalc.side, profit: resultCalc.profit, status: finalStatus };
       }
       return t;
-    }));
+    });
+    setTrades(nextTrades);
+    return nextTrades;
   };
 
   const selectedTrade = trades.find(t => t.id === selectedTradeId);
@@ -362,22 +448,54 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
 
     calculatedPercentage = Math.round(calculatedPercentage * 100) / 100;
 
-    if (isNaN(calculatedPercentage) || calculatedPercentage <= 0 || calculatedPercentage > remainingPos + 0.01) {
-      if (calculatedPercentage > remainingPos) calculatedPercentage = remainingPos;
+    // When editing, we should calculate remainingPos without the current partial
+    let otherPartialsPercentage = 0;
+    if (currentTrade.partials) {
+      currentTrade.partials.forEach(p => {
+        if (p.id !== editingPartialId) {
+          otherPartialsPercentage += p.percentage;
+        }
+      });
+    }
+    const currentRemainingPos = 100 - otherPartialsPercentage;
+
+    if (isNaN(calculatedPercentage) || calculatedPercentage <= 0 || calculatedPercentage > currentRemainingPos + 0.01) {
+      if (calculatedPercentage > currentRemainingPos) calculatedPercentage = currentRemainingPos;
       else return;
     }
 
-    const newPartial: PartialProfit = {
-      id: Math.random().toString(36).substr(2, 9),
-      percentage: calculatedPercentage,
-      price: exitPrice,
-      profit: Math.round(profit * 100) / 100,
-      exitTime: partialData.exitTime
-    };
-    const updatedPartials = [...(currentTrade.partials || []), newPartial];
+    let updatedPartials: PartialProfit[] = [];
+    if (editingPartialId) {
+      updatedPartials = (currentTrade.partials || []).map(p => 
+        p.id === editingPartialId 
+          ? { ...p, percentage: calculatedPercentage, price: exitPrice, profit: Math.round(profit * 100) / 100, exitTime: partialData.exitTime }
+          : p
+      );
+    } else {
+      const newPartial: PartialProfit = {
+        id: Math.random().toString(36).substr(2, 9),
+        percentage: calculatedPercentage,
+        price: exitPrice,
+        profit: Math.round(profit * 100) / 100,
+        exitTime: partialData.exitTime
+      };
+      updatedPartials = [...(currentTrade.partials || []), newPartial];
+    }
+
     updateTradeContent(selectedTradeId, { partials: updatedPartials });
     setShowPartialForm(false);
+    setEditingPartialId(null);
     setPartialData({ profit: '', price: '', exitTime: '00:00' });
+  };
+
+  const startEditingPartial = (partial: PartialProfit) => {
+    setEditingPartialId(partial.id);
+    setPartialData({
+      profit: partialInputMode === 'profit' ? Math.abs(partial.profit).toString() : partial.percentage.toString(),
+      price: partial.price.toString(),
+      exitTime: partial.exitTime || '00:00'
+    });
+    setShowPartialForm(true);
   };
 
   const handleAddNewSL = () => {
@@ -434,6 +552,22 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
     timeStamp: string;
   } | null>(null);
 
+  const handleAnalyzeTrade = async () => {
+    if (!selectedTrade || selectedTrade.aiReport) return;
+    
+    setIsAnalyzingTrade(true);
+    setIsReportExpanded(true);
+    try {
+      const report = await analyzeTrade(journal, selectedTrade);
+      updateTradeContent(selectedTrade.id, { aiReport: report });
+    } catch (err) {
+      console.error("Trade analysis failed", err);
+      // Fallback alert is safe enough here but alert isn't ideal. Usually fine in these apps.
+    } finally {
+      setIsAnalyzingTrade(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-0 md:p-4 bg-slate-950/80 backdrop-blur-sm">
       <div className="bg-slate-900 border-x md:border border-slate-800 rounded-none md:rounded-2xl w-full max-w-4xl h-full md:h-[85vh] flex flex-col shadow-2xl overflow-hidden">
@@ -470,6 +604,15 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
 
         {/* Content Area */}
         <div className="flex-1 overflow-y-auto custom-scrollbar p-4 md:p-6">
+          {tradeToDelete && (
+            <ConfirmationModal
+              title="Delete Trade?"
+              message="Are you sure you want to delete this trade? This action is permanent and cannot be undone."
+              onConfirm={handleConfirmDeleteTrade}
+              onCancel={() => setTradeToDelete(null)}
+              isLoading={isDeleting}
+            />
+          )}
           {!selectedTradeId ? (
             <div className="space-y-8 animate-in fade-in duration-300">
               {/* Daily Stats Summary */}
@@ -701,17 +844,25 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
                       </div>
                     </div>
                     <div className="flex flex-col sm:flex-row items-center justify-between border-t border-slate-800 pt-4 gap-4">
-                      <div className="flex flex-wrap gap-4 justify-center sm:justify-start">
-                        <span className="text-[10px] text-slate-500 font-medium uppercase tracking-widest">
-                           Side: <span className={`font-black ${parseFloat(newTrade.entry) > parseFloat(newTrade.stopLoss) ? 'text-emerald-400' : 'text-rose-400'}`}>
-                              {parseFloat(newTrade.entry) > parseFloat(newTrade.stopLoss) ? 'LONG' : 'SHORT'}
-                           </span>
-                        </span>
-                        <span className="text-[10px] text-slate-500 font-medium uppercase tracking-widest">
-                           Potential Profit: <span className="font-black text-emerald-400">
-                              ${calculateTradeResult({ ...newTrade, status: 'closed' }).profit.toLocaleString()}
-                           </span>
-                        </span>
+                      <div className="flex flex-col gap-1">
+                        {formError && (
+                          <div className="flex items-center gap-1.5 text-rose-500 animate-in fade-in slide-in-from-left-2">
+                            <AlertCircle className="w-3.5 h-3.5" />
+                            <span className="text-[10px] font-bold uppercase tracking-wider">{formError}</span>
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-4 justify-center sm:justify-start">
+                          <span className="text-[10px] text-slate-500 font-medium uppercase tracking-widest">
+                             Side: <span className={`font-black ${parseFloat(newTrade.entry) > parseFloat(newTrade.stopLoss) ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                {parseFloat(newTrade.entry) > parseFloat(newTrade.stopLoss) ? 'LONG' : 'SHORT'}
+                             </span>
+                          </span>
+                          <span className="text-[10px] text-slate-500 font-medium uppercase tracking-widest">
+                             Potential Profit: <span className="font-black text-emerald-400">
+                                ${calculateTradeResult({ ...newTrade, status: 'closed' }).profit.toLocaleString()}
+                             </span>
+                          </span>
+                        </div>
                       </div>
                       <div className="flex gap-2 w-full sm:w-auto">
                         <Button onClick={resetAddForm} variant="ghost" className="flex-1 sm:flex-none px-4 text-xs h-9">
@@ -744,6 +895,12 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
 
                 {isEditingSelected && tempEditTrade ? (
                   <div className="space-y-4 animate-in fade-in duration-200">
+                    {formError && (
+                      <div className="flex items-center gap-1.5 text-rose-500 mb-2">
+                        <AlertCircle className="w-3.5 h-3.5" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider">{formError}</span>
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
                       <div className="space-y-1 relative" ref={assetDropdownRef}>
                         <label className="text-[10px] text-slate-500 uppercase font-bold">Asset</label>
@@ -935,9 +1092,13 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
                       <div className="space-y-4">
                         <div className="flex items-center justify-between">
                            <p className="text-xs font-bold text-slate-500 uppercase">Partials Taken</p>
-                           {remainingPos > 0 && isSelectedTradeOpen && (
+                           {remainingPos > 0 && (
                             <button 
-                              onClick={() => setShowPartialForm(true)}
+                              onClick={() => {
+                                setEditingPartialId(null);
+                                setPartialData({ profit: '', price: '', exitTime: '00:00' });
+                                setShowPartialForm(true);
+                              }}
                               className="text-xs font-bold text-emerald-500 flex items-center gap-1 hover:text-emerald-400 transition-colors"
                             >
                               <Plus className="w-3 h-3" />
@@ -1020,12 +1181,15 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
                                />
                              </div>
                              <div className="flex gap-2">
-                               <Button variant="ghost" className="flex-1 h-8 text-[10px]" onClick={() => setShowPartialForm(false)}>Cancel</Button>
+                               <Button variant="ghost" className="flex-1 h-8 text-[10px]" onClick={() => {
+                                 setShowPartialForm(false);
+                                 setEditingPartialId(null);
+                               }}>Cancel</Button>
                                <Button 
                                 className="flex-1 h-8 text-[10px] bg-emerald-600 hover:bg-emerald-700" 
                                 onClick={handleAddPartial}
                                >
-                                Add Partial
+                                {editingPartialId ? 'Update Partial' : 'Add Partial'}
                                </Button>
                              </div>
                           </div>
@@ -1046,11 +1210,14 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
                                    <span className={`text-xs font-bold ${pProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                                      {pProfit >= 0 ? '+' : ''}${pProfit.toLocaleString()}
                                    </span>
-                                   {isSelectedTradeOpen && (
-                                     <button onClick={() => removePartial(p.id)} className="text-slate-600 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition-all">
-                                       <Trash2 className="w-3.5 h-3.5" />
-                                     </button>
-                                   )}
+                                   <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
+                                      <button onClick={() => startEditingPartial(p)} className="text-slate-600 hover:text-blue-400 p-1 transition-colors">
+                                        <Edit2 className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button onClick={() => removePartial(p.id)} className="text-slate-600 hover:text-rose-500 p-1 transition-colors">
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
                                  </div>
                                </div>
                              );
@@ -1184,7 +1351,7 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
                                     </div>
                                     <p className="text-xs font-bold text-slate-300">Level {idx + 1} at {sl.price}</p>
                                  </div>
-                                 {isSelectedTradeOpen && (
+                                 {true && (
                                    <button onClick={() => removeSLFromHistory(sl.id)} className="text-slate-600 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition-all">
                                      <Trash2 className="w-3.5 h-3.5" />
                                    </button>
@@ -1281,11 +1448,69 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
                     )}
                   </div>
 
-                  <div className="space-y-3">
-                    <label className="text-sm font-bold text-slate-300 flex items-center gap-2">
-                      <ClipboardList className="w-4 h-4 text-blue-500" />
-                      Trade Reflection & Insight
-                    </label>
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <label className="text-sm font-bold text-slate-300 flex items-center gap-2">
+                        <ClipboardList className="w-4 h-4 text-blue-500" />
+                        Trade Reflection & Insight
+                      </label>
+                      {selectedTrade.screenshot && !selectedTrade.aiReport && (
+                        <Button 
+                          onClick={handleAnalyzeTrade} 
+                          disabled={isAnalyzingTrade}
+                          className="h-8 px-3 bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-500 border border-yellow-500/20 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all"
+                        >
+                          {isAnalyzingTrade ? (
+                            <Loader2 className="w-3 h-3 animate-spin mr-1.5" />
+                          ) : (
+                            <Sparkles className="w-3 h-3 mr-1.5" />
+                          )}
+                          AI Analyze Trade
+                        </Button>
+                      )}
+                      {selectedTrade.aiReport && (
+                        <Button 
+                          onClick={() => setIsReportExpanded(!isReportExpanded)}
+                          variant="ghost"
+                          className="h-8 px-3 text-yellow-500/60 hover:text-yellow-500 hover:bg-yellow-500/10 text-[10px] font-bold uppercase tracking-widest gap-2"
+                        >
+                          {isReportExpanded ? 'Hide Analysis' : 'Show Analysis'}
+                          {isReportExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                        </Button>
+                      )}
+                    </div>
+
+                    {selectedTrade.aiReport && isReportExpanded && (
+                      <div className="bg-slate-900 border border-yellow-500/10 rounded-xl p-4 md:p-6 space-y-4 animate-in fade-in slide-in-from-top-2">
+                        <div className="prose prose-invert prose-yellow max-w-none">
+                          {selectedTrade.aiReport.split('\n').map((line, i) => {
+                            const trimmed = line.trim();
+                            if (!trimmed) return <div key={i} className="h-2" />;
+
+                            // List items
+                            if (trimmed.startsWith('•') || trimmed.startsWith('-')) {
+                              return (
+                                <div key={i} className="flex gap-2 mb-1 group">
+                                  <span className="text-yellow-500 shrink-0 mt-2 w-1 h-1 rounded-full bg-yellow-400 opacity-50" />
+                                  <p className="text-slate-300 text-xs md:text-sm leading-relaxed">
+                                    {trimmed.startsWith('•') ? trimmed.substring(1).trim() : trimmed.substring(1).trim()}
+                                  </p>
+                                </div>
+                              );
+                            }
+
+                            // Headers (Brief sections)
+                            const isHeader = trimmed === trimmed.toUpperCase() && trimmed.length > 5;
+                            if (isHeader) {
+                              return <h4 key={i} className="text-[10px] font-black text-yellow-500 mt-4 mb-1 uppercase tracking-widest border-l-2 border-yellow-500/30 pl-3">{trimmed}</h4>;
+                            }
+
+                            return <p key={i} className="text-slate-400 text-xs md:text-sm leading-relaxed mb-2 opacity-90">{line}</p>;
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     <textarea
                       value={selectedTrade.notes || ''}
                       onChange={(e) => updateTradeContent(selectedTrade.id, { notes: e.target.value })}

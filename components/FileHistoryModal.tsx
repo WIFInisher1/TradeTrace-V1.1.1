@@ -5,6 +5,7 @@ import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
 import { X, FileText, ExternalLink, Calendar, Search, Trash2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { deleteFileAndSync } from '../services/syncService';
+import { ConfirmationModal } from './ConfirmationModal';
 
 interface FileRecord {
   id: string;
@@ -17,6 +18,8 @@ interface FileRecord {
 export const FileHistoryModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [files, setFiles] = useState<FileRecord[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [fileToDelete, setFileToDelete] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     const user = auth.currentUser;
@@ -43,8 +46,30 @@ export const FileHistoryModal: React.FC<{ onClose: () => void }> = ({ onClose })
     f.aiSummary?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const confirmDeleteFile = async () => {
+    if (!fileToDelete) return;
+    setIsDeleting(true);
+    try {
+      await deleteFileAndSync(fileToDelete);
+      setFileToDelete(null);
+    } catch (err) {
+      console.error("Delete failed", err);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-300">
+      {fileToDelete && (
+        <ConfirmationModal
+          title="Delete Artifact?"
+          message="Are you sure you want to delete this artifact permanently? This action cannot be undone."
+          onConfirm={confirmDeleteFile}
+          onCancel={() => setFileToDelete(null)}
+          isLoading={isDeleting}
+        />
+      )}
       <div className="bg-slate-900 border border-slate-800 rounded-[2.5rem] w-full max-w-4xl max-h-[85vh] shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
         <div className="p-8 border-b border-slate-800 flex items-center justify-between bg-slate-900/50">
           <div className="flex items-center gap-4">
@@ -98,11 +123,7 @@ export const FileHistoryModal: React.FC<{ onClose: () => void }> = ({ onClose })
                           <ExternalLink className="w-4 h-4" />
                         </a>
                         <button 
-                          onClick={async () => {
-                            if (window.confirm('Delete this artifact permanently?')) {
-                              await deleteFileAndSync(file.id);
-                            }
-                          }}
+                          onClick={() => setFileToDelete(file.id)}
                           className="p-2 bg-slate-800 hover:bg-rose-600 rounded-xl text-slate-400 hover:text-white transition-all"
                         >
                           <Trash2 className="w-4 h-4" />

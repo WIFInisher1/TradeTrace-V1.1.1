@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Plus, TrendingUp, BookOpen, AlertCircle, Trash2, Wallet, LogOut, User as UserIcon, Loader2, Book, Pencil, Check } from 'lucide-react';
+import { Plus, TrendingUp, BookOpen, AlertCircle, Trash2, Wallet, LogOut, User as UserIcon, Loader2, Book, Pencil, Check, MessageSquare } from 'lucide-react';
 import { Logo } from './components/Logo';
 import { Journal, TradeEntry, Trade, UserProfile } from './types';
 import { Button } from './components/Button';
@@ -9,8 +9,12 @@ import { JournalInsightsModal } from './components/JournalInsightsModal';
 import { StrategyModal } from './components/StrategyModal';
 import { Auth } from './components/Auth';
 import { ProfileModal } from './components/ProfileModal';
+import { SupportModal } from './components/SupportModal';
+import { FAQ } from './components/FAQ';
+import { CancelSubscriptionInfo } from './components/CancelSubscriptionInfo';
 import { StrategyLeaderboard } from './components/StrategyLeaderboard';
 import { SubscriptionLanding } from './components/SubscriptionLanding';
+import LandingPage from './components/LandingPage';
 import { auth, db } from './services/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { doc, onSnapshot, collection } from 'firebase/firestore';
@@ -40,11 +44,12 @@ const App: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const [firestoreUser, setFirestoreUser] = useState<UserProfile | null>(null);
   const [isProfileLoaded, setIsProfileLoaded] = useState(false);
-  const [userSubscriptions, setUserSubscriptions] = useState<any[]>([]);
-  const [hasActiveSubscription, setHasActiveSubscription] = useState<boolean | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
   const [showProfile, setShowProfile] = useState(false);
-  const [showLanding, setShowLanding] = useState(false);
+  const [showLanding, setShowLanding] = useState(false); // This is specifically for explicitly showing the SubscriptionLanding (pricing/manage)
+  const [showSupport, setShowSupport] = useState(false);
+  const [showFAQ, setShowFAQ] = useState(false);
+  const [showCancelInfo, setShowCancelInfo] = useState(false);
 
   const [journals, setJournals] = useState<Journal[]>([]);
   const [allEntries, setAllEntries] = useState<TradeEntry[]>([]);
@@ -57,26 +62,28 @@ const App: React.FC = () => {
   const [strategyDescription, setStrategyDescription] = useState('');
   const [journalToDelete, setJournalToDelete] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [showSuccess, setShowSuccess] = useState(window.location.pathname === '/success');
+  const [showSuccess, setShowSuccess] = useState(window.location.pathname === '/success' || window.location.search.includes('sale_id'));
+  const [showFeedbackSuccess, setShowFeedbackSuccess] = useState(window.location.search.includes('feedback_success'));
   const [showFailure, setShowFailure] = useState(window.location.pathname === '/failure');
+  const [isActivating, setIsActivating] = useState(false);
 
   useEffect(() => {
-    if (showSuccess || showFailure) {
-      window.history.replaceState({}, '', '/');
+    if (showSuccess || showFailure || showFeedbackSuccess) {
+      // Keep the success state for a bit to show the notification
       const timer = setTimeout(() => {
         setShowSuccess(false);
         setShowFailure(false);
+        setShowFeedbackSuccess(false);
+        window.history.replaceState({}, '', '/');
       }, 5000);
       return () => clearTimeout(timer);
     }
-  }, [showSuccess, showFailure]);
+  }, [showSuccess, showFailure, showFeedbackSuccess]);
 
   useEffect(() => {
     let unsubscribeUserDoc: () => void = () => {};
     let unsubscribeJournals: () => void = () => {};
     let unsubscribeEntries: () => void = () => {};
-    let unsubscribeSubs: () => void = () => {};
-    let unsubscribeUserSubs: () => void = () => {};
 
     const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
       if (currentUser && currentUser.emailVerified) {
@@ -92,41 +99,14 @@ const App: React.FC = () => {
               const { updateDoc } = await import('firebase/firestore');
               await updateDoc(docRef, { subscription: 'no subscription' });
             }
+            // Ensure hasHadSubscription is set if they have a plan
+            if (data.subscription === 'basic plan' && !data.hasHadSubscription) {
+              const { updateDoc } = await import('firebase/firestore');
+              await updateDoc(docRef, { hasHadSubscription: true });
+            }
             setFirestoreUser(data);
           }
           setIsProfileLoaded(true);
-        });
-
-        // Listen to User Subscriptions (Primary Check)
-        const userSubsRef = collection(db, 'users', currentUser.uid, 'subscriptions');
-        unsubscribeUserSubs = onSnapshot(userSubsRef, (snapshot) => {
-          const subs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-          setUserSubscriptions(subs);
-        });
-
-        // Listen to Stripe Subscriptions and Sync to User Subscriptions
-        const subsRef = collection(db, 'customers', currentUser.uid, 'subscriptions');
-        unsubscribeSubs = onSnapshot(subsRef, async (snapshot) => {
-          const active = snapshot.docs.some(doc => {
-            const data = doc.data();
-            return data.status === 'active' || data.status === 'trialing';
-          });
-          setHasActiveSubscription(active);
-
-          // Sync logic: If a subscription exists in customers but not in users, sync it
-          const { setDoc, doc } = await import('firebase/firestore');
-          for (const stripeDoc of snapshot.docs) {
-            const stripeData = stripeDoc.data();
-            if (stripeData.status === 'active' || stripeData.status === 'trialing') {
-              const userSubDocRef = doc(db, 'users', currentUser.uid, 'subscriptions', stripeDoc.id);
-              await setDoc(userSubDocRef, {
-                status: stripeData.status,
-                plan: stripeData.items?.[0]?.price?.product?.name || 'basic plan',
-                current_period_end: stripeData.current_period_end?.seconds ? new Date(stripeData.current_period_end.seconds * 1000).toISOString() : null,
-                syncedAt: new Date().toISOString()
-              }, { merge: true });
-            }
-          }
         });
 
         // Listen to Journals
@@ -146,13 +126,10 @@ const App: React.FC = () => {
         setUser(null);
         setFirestoreUser(null);
         setIsProfileLoaded(false);
-        setHasActiveSubscription(null);
         setIsInitializing(false);
         if (unsubscribeUserDoc) unsubscribeUserDoc();
         if (unsubscribeJournals) unsubscribeJournals();
         if (unsubscribeEntries) unsubscribeEntries();
-        if (unsubscribeSubs) unsubscribeSubs();
-        if (unsubscribeUserSubs) unsubscribeUserSubs();
       }
     });
 
@@ -161,23 +138,26 @@ const App: React.FC = () => {
       if (unsubscribeUserDoc) unsubscribeUserDoc();
       if (unsubscribeJournals) unsubscribeJournals();
       if (unsubscribeEntries) unsubscribeEntries();
-      if (unsubscribeSubs) unsubscribeSubs();
-      if (unsubscribeUserSubs) unsubscribeUserSubs();
     };
   }, []);
 
   useEffect(() => {
     if (showSuccess && user && firestoreUser && firestoreUser.subscription !== 'basic plan') {
       const updateSubscriptionOnSuccess = async () => {
+        setIsActivating(true);
         try {
           const { updateDoc } = await import('firebase/firestore');
           const userRef = doc(db, 'users', user.uid);
           await updateDoc(userRef, { 
             subscription: 'basic plan',
+            hasHadSubscription: true,
             subscriptionUpdatedAt: new Date().toISOString()
           });
+          // The onSnapshot will pick this up and update the UI
         } catch (err) {
           console.error("Failed to update subscription status on success:", err);
+        } finally {
+          setIsActivating(false);
         }
       };
       updateSubscriptionOnSuccess();
@@ -220,6 +200,21 @@ const App: React.FC = () => {
     }).filter(entry => entry.tradeCount > 0);
   }, [journals, journalStats]);
 
+  const isAdminUser = useMemo(() => {
+    if (!user) return false;
+    const adminEmails = [
+      "vlad.mihai.matei@gmail.com",
+      "horia.andrei.matei@gmail.com"
+    ];
+    return adminEmails.includes(user.email || '');
+  }, [user]);
+
+  const isSubscribed = useMemo(() => {
+    if (isAdminUser) return true;
+    if (!firestoreUser) return false;
+    return firestoreUser.subscription === 'basic plan' || firestoreUser.subscription === 'pro plan';
+  }, [firestoreUser, isAdminUser]);
+
   const handleCreateJournal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newJournalName.trim()) return;
@@ -252,7 +247,7 @@ const App: React.FC = () => {
     }
   };
 
-  if (isInitializing || (user && (hasActiveSubscription === null || !isProfileLoaded))) {
+  if (isInitializing || (user && !isProfileLoaded)) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center">
         <div className="animate-pulse flex flex-col items-center gap-4">
@@ -265,22 +260,51 @@ const App: React.FC = () => {
     );
   }
 
+  // --- RENDERING LOGIC ---
+
+  // 1. Unauthenticated users always see the main LandingPage
   if (!user) {
-    return <Auth />;
+    return showFAQ ? (
+      <FAQ onBack={() => setShowFAQ(false)} />
+    ) : (
+      <LandingPage onOpenFAQ={() => setShowFAQ(true)} />
+    );
   }
 
-  const isSubscribed = !!(
-    (firestoreUser?.subscription === 'basic plan' || firestoreUser?.subscription === 'pro plan') || 
-    userSubscriptions.some(s => s.status === 'active' || s.status === 'trialing')
-  );
+  // 2. Users that never had a subscription see the main LandingPage
+  if (!firestoreUser?.hasHadSubscription && !isSubscribed) {
+    return (
+      <LandingPage 
+        onOpenFAQ={() => setShowFAQ(true)} 
+        userEmail={user.email} 
+        onJoin={() => setShowLanding(true)}
+      />
+    );
+  }
 
+  // 3. Subscription Management and Renewal Logic
+  // If subscription ended (hasHadSubscription is true but !isSubscribed) OR explicitly requested
   if (!isSubscribed || showLanding) {
     return (
       <>
-        {showSuccess && (
-          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] bg-emerald-500 text-white px-6 py-3 rounded-2xl shadow-2xl shadow-emerald-900/40 font-bold flex items-center gap-3 animate-in slide-in-from-top-4 duration-500">
-            <Check className="w-5 h-5" />
-            Subscription activated successfully!
+        {(showSuccess || isActivating) && (
+          <div className="fixed inset-0 z-[200] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center">
+            <div className="bg-slate-900 border border-slate-800 p-8 rounded-3xl shadow-2xl flex flex-col items-center gap-6 animate-in zoom-in-95 duration-300 max-w-sm text-center">
+              <div className="p-4 bg-emerald-500/20 rounded-full">
+                <Check className="w-12 h-12 text-emerald-500 animate-bounce" />
+              </div>
+              <div>
+                <h2 className="text-2xl font-bold text-white mb-2">Payment Successful!</h2>
+                <p className="text-slate-400 text-sm leading-relaxed">
+                  We are activating your <span className="text-emerald-400 font-bold">Basic Plan</span>. 
+                  You will be redirected to your dashboard in a moment.
+                </p>
+              </div>
+              <div className="flex items-center gap-3 text-emerald-500 font-black uppercase tracking-widest text-[10px]">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Activating Secure Access
+              </div>
+            </div>
           </div>
         )}
         {showFailure && (
@@ -289,7 +313,20 @@ const App: React.FC = () => {
             Checkout cancelled or failed.
           </div>
         )}
-        <SubscriptionLanding userId={user.uid} onBack={isSubscribed ? () => setShowLanding(false) : undefined} />
+        {showFAQ ? (
+          <FAQ onBack={() => setShowFAQ(false)} />
+        ) : showCancelInfo ? (
+          <CancelSubscriptionInfo onBack={() => setShowCancelInfo(false)} />
+        ) : (
+          <SubscriptionLanding 
+            userId={user.uid} 
+            onBack={() => setShowLanding(false)} 
+            hasHadSubscription={firestoreUser?.hasHadSubscription}
+            isSubscribed={isSubscribed}
+            onOpenFAQ={() => setShowFAQ(true)}
+            onOpenCancelInfo={() => setShowCancelInfo(true)}
+          />
+        )}
       </>
     );
   }
@@ -308,6 +345,12 @@ const App: React.FC = () => {
           Subscription activated successfully!
         </div>
       )}
+      {showFeedbackSuccess && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] bg-emerald-500 text-white px-6 py-3 rounded-2xl shadow-2xl shadow-emerald-900/40 font-bold flex items-center gap-3 animate-in slide-in-from-top-4 duration-500">
+          <Check className="w-5 h-5" />
+          Thank you!
+        </div>
+      )}
       {showFailure && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] bg-rose-500 text-white px-6 py-3 rounded-2xl shadow-2xl shadow-rose-900/40 font-bold flex items-center gap-3 animate-in slide-in-from-top-4 duration-500">
           <AlertCircle className="w-5 h-5" />
@@ -316,15 +359,24 @@ const App: React.FC = () => {
       )}
 
       {/* Header */}
-      <header className="flex items-center justify-between mb-8 md:mb-12">
-        <div className="flex items-center gap-2 md:gap-3">
-          <div className="p-1.5 md:p-2 bg-blue-600 rounded-xl shadow-lg shadow-blue-900/40">
-            <Logo className="text-white w-6 h-6 md:w-8 md:h-8" />
+      <header className="flex items-start justify-between mb-8 md:mb-12">
+        <div className="flex flex-col items-start gap-3">
+          <div className="flex items-center gap-2 md:gap-3">
+            <div className="p-1.5 md:p-2 bg-blue-600 rounded-xl shadow-lg shadow-blue-900/40">
+              <Logo className="text-white w-6 h-6 md:w-8 md:h-8" />
+            </div>
+            <div>
+              <h1 className="text-xl md:text-3xl font-extrabold text-white tracking-tight">TradeTrace</h1>
+              <p className="text-slate-400 text-[10px] md:text-sm font-medium uppercase tracking-wider">Pro Trading Journal</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl md:text-3xl font-extrabold text-white tracking-tight">TradeTrace</h1>
-            <p className="text-slate-400 text-[10px] md:text-sm font-medium uppercase tracking-wider">Pro Trading Journal</p>
-          </div>
+          <button 
+            onClick={() => setShowSupport(true)}
+            className="flex items-center gap-2 px-3 py-1.5 bg-slate-900/50 border border-slate-800/50 rounded-lg hover:bg-slate-800 hover:text-white transition-all group"
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-blue-500 group-hover:scale-110 transition-transform" />
+            <span className="font-bold uppercase tracking-widest text-[9px] text-slate-500 group-hover:text-slate-300">Support & Feedback</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-4">
@@ -455,10 +507,7 @@ const App: React.FC = () => {
 
       {showProfile && firestoreUser && (
         <ProfileModal 
-          userData={{
-            ...firestoreUser,
-            subscription: hasActiveSubscription ? 'basic plan' : firestoreUser.subscription
-          }} 
+          userData={firestoreUser} 
           onClose={() => setShowProfile(false)} 
           onRefresh={() => {}}
           onShowLanding={() => {
@@ -589,8 +638,20 @@ const App: React.FC = () => {
         </div>
       )}
       
+      {showSupport && (
+        <SupportModal onClose={() => setShowSupport(false)} onOpenFAQ={() => {
+          setShowSupport(false);
+          setShowFAQ(true);
+        }} />
+      )}
+
+      {showFAQ && (
+        <div className="fixed inset-0 z-[200] bg-slate-950 overflow-y-auto">
+          <FAQ onBack={() => setShowFAQ(false)} />
+        </div>
+      )}
+
       <footer className="mt-20 pt-8 border-t border-slate-800 flex flex-col md:flex-row items-center justify-between gap-4 text-slate-500 text-xs">
-        <p>© 2024 TradeTrace AI. Secure Firestore Cloud Storage enabled.</p>
         <div className="flex items-center gap-2">
           <AlertCircle className="w-3 h-3" />
           <span>Trading involves risk. Professional journaling helps manage it.</span>

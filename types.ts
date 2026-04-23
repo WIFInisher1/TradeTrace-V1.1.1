@@ -38,6 +38,7 @@ export interface Trade {
     takeProfit: number;
   };
   showAiMismatchPrompt?: boolean;
+  aiReport?: string;
 }
 
 export interface TradeEntry {
@@ -48,6 +49,14 @@ export interface TradeEntry {
   notes: string;
   screenshot?: string; // base64 or URL
   editedScreenshot?: string; // base64 or URL
+}
+
+export interface MonthlyReport {
+  id?: string;
+  journalId: string;
+  yearMonth: string; // e.g., "2024-03"
+  report: string;
+  generatedAt: string;
 }
 
 export interface Journal {
@@ -72,6 +81,7 @@ export interface UserProfile {
   subscriptionDate?: string;
   createdAt: string;
   favouriteAssets?: string[];
+  hasHadSubscription?: boolean;
 }
 
 export interface Subscription {
