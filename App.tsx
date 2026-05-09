@@ -62,7 +62,7 @@ const App: React.FC = () => {
   const [strategyDescription, setStrategyDescription] = useState('');
   const [journalToDelete, setJournalToDelete] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [showSuccess, setShowSuccess] = useState(window.location.pathname === '/success' || window.location.search.includes('sale_id'));
+  const [showSuccess, setShowSuccess] = useState(window.location.pathname === '/success');
   const [showFeedbackSuccess, setShowFeedbackSuccess] = useState(window.location.search.includes('feedback_success'));
   const [showFailure, setShowFailure] = useState(window.location.pathname === '/failure');
   const [isActivating, setIsActivating] = useState(false);
@@ -271,19 +271,7 @@ const App: React.FC = () => {
     );
   }
 
-  // 2. Users that never had a subscription see the main LandingPage
-  if (!firestoreUser?.hasHadSubscription && !isSubscribed) {
-    return (
-      <LandingPage 
-        onOpenFAQ={() => setShowFAQ(true)} 
-        userEmail={user.email} 
-        onJoin={() => setShowLanding(true)}
-      />
-    );
-  }
-
-  // 3. Subscription Management and Renewal Logic
-  // If subscription ended (hasHadSubscription is true but !isSubscribed) OR explicitly requested
+  // 2. Logged in users with no subscription see SubscriptionLanding
   if (!isSubscribed || showLanding) {
     return (
       <>
@@ -320,7 +308,7 @@ const App: React.FC = () => {
         ) : (
           <SubscriptionLanding 
             userId={user.uid} 
-            onBack={() => setShowLanding(false)} 
+            onBack={isSubscribed ? () => setShowLanding(false) : undefined} 
             hasHadSubscription={firestoreUser?.hasHadSubscription}
             isSubscribed={isSubscribed}
             onOpenFAQ={() => setShowFAQ(true)}

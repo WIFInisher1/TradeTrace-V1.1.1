@@ -34,27 +34,37 @@ export const SubscriptionLanding: React.FC<SubscriptionLandingProps> = ({ userId
           You already have an active subscription!
         </div>
       )}
-      <div className="absolute top-8 right-8 flex items-center gap-4">
+      
+      {/* Top Header Controls */}
+      <div className="absolute top-8 left-8 right-8 flex items-center justify-between pointer-events-none">
+        {onBack ? (
+          <button 
+            onClick={onBack}
+            className="pointer-events-auto p-3 bg-slate-900 border border-slate-800 rounded-2xl text-slate-400 hover:text-white hover:border-slate-700 transition-all flex items-center gap-2 text-xs font-black uppercase tracking-widest group"
+          >
+            <ArrowRight className="w-4 h-4 rotate-180 group-hover:-translate-x-1 transition-transform" />
+            {isSubscribed ? 'Dashboard' : 'Back'}
+          </button>
+        ) : (
+          <button 
+            onClick={handleSignOut}
+            className="pointer-events-auto p-3 bg-slate-900 border border-slate-800 rounded-2xl text-slate-400 hover:text-white hover:border-slate-700 transition-all flex items-center gap-2 text-xs font-black uppercase tracking-widest group"
+          >
+            <ArrowRight className="w-4 h-4 rotate-180 group-hover:-translate-x-1 transition-transform" />
+            Back to Home
+          </button>
+        )}
+
         {!onBack && (
           <button 
             onClick={handleSignOut}
-            className="p-3 bg-slate-900 border border-slate-800 rounded-2xl text-slate-400 hover:text-rose-500 hover:border-rose-500/50 transition-all flex items-center gap-2 text-xs font-black uppercase tracking-widest"
+            className="pointer-events-auto p-3 bg-slate-900 border border-slate-800 rounded-2xl text-slate-400 hover:text-rose-500 hover:border-rose-500/50 transition-all flex items-center gap-2 text-xs font-black uppercase tracking-widest"
           >
             <LogOut className="w-4 h-4" />
             Sign Out
           </button>
         )}
       </div>
-
-      {onBack && (
-        <button 
-          onClick={onBack}
-          className="absolute top-8 left-8 p-3 bg-slate-900 border border-slate-800 rounded-2xl text-slate-400 hover:text-white hover:border-slate-700 transition-all flex items-center gap-2 text-xs font-black uppercase tracking-widest group"
-        >
-          <ArrowRight className="w-4 h-4 rotate-180 group-hover:-translate-x-1 transition-transform" />
-          {isSubscribed ? 'Dashboard' : 'Back'}
-        </button>
-      )}
       <div className="max-w-5xl w-full">
         {/* Header */}
         <div className="text-center mb-16 animate-in fade-in slide-in-from-top-8 duration-700">
@@ -123,21 +133,19 @@ export const SubscriptionLanding: React.FC<SubscriptionLandingProps> = ({ userId
               </button>
             ) : (
               <a 
-                className="gumroad-button w-full py-6 text-lg rounded-2xl bg-blue-600 hover:bg-blue-500 text-white border-none shadow-xl shadow-blue-900/20 flex items-center justify-center gap-2 font-bold transition-all" 
-                href={hasHadSubscription 
-                  ? `https://tradetrace.gumroad.com/l/tradetracebasicplanrenewal?userId=${userId}&wanted=true`
-                  : `https://subscriptions.xtradetrace.com/l/tradetracebasicplan?userId=${userId}&wanted=true`
-                }
-                data-gumroad-overlay-checkout="true"
+                className="w-full py-6 text-lg rounded-2xl bg-blue-600 hover:bg-blue-500 text-white border-none shadow-xl shadow-blue-900/20 flex items-center justify-center gap-2 font-bold transition-all" 
+                href={`https://whop.com/checkout/plan_McPEkPrDEmLKy?custom_userId=${userId}`}
+                target="_blank"
+                rel="noopener noreferrer"
               >
-                Subscribe with
+                Subscribe with Whop
                 <ArrowRight className="w-5 h-5" />
               </a>
             )}
 
             {!hasHadSubscription && (
               <p className="text-center text-lg font-medium text-blue-400 mt-4">
-                7 days free trial included
+                14 days free trial included
               </p>
             )}
           </div>

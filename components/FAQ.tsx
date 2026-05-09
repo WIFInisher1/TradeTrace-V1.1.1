@@ -36,9 +36,9 @@ export const FAQ: React.FC<FAQProps> = ({ onBack }) => {
           </div>
 
           <div className="bg-slate-900/50 border border-slate-800 p-6 rounded-2xl">
-            <h2 className="text-xl font-bold mb-3">How does the 7-day free trial work?</h2>
+            <h2 className="text-xl font-bold mb-3">How does the 14-day free trial work?</h2>
             <p className="text-slate-400 leading-relaxed">
-              You will get access to all the basic plan features. You need to provide a credit card, but it won’t be charged before the 7 days pass.
+              You will get access to all the basic plan features. You need to provide a credit card, but it won’t be charged before the 14 days pass.
             </p>
           </div>
 

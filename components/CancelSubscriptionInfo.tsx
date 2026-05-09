@@ -36,45 +36,22 @@ export const CancelSubscriptionInfo: React.FC<CancelSubscriptionInfoProps> = ({ 
             </h2>
 
             <div className="space-y-12">
-              {/* Option 1: Gumroad Library */}
+              {/* Option: Whop Dashboard */}
               <section>
                 <div className="flex items-center gap-3 mb-4">
                   <Library className="w-5 h-5 text-rose-500" />
-                  <h3 className="text-xl font-bold text-white">1. Via Your Gumroad Library</h3>
+                  <h3 className="text-xl font-bold text-white">Via Whop Dashboard</h3>
                 </div>
                 <p className="text-slate-400 mb-6 ml-8">
-                  If you created an account when you purchased, this is the fastest way to manage your billing.
+                  The fastest way to manage your billing is through your Whop account.
                 </p>
                 <ul className="space-y-4 ml-8">
                   {[
-                    <>Log in to your account at <span className="text-white font-medium">Gumroad.com</span></>,
-                    <>Navigate to your <span className="text-white font-medium">Library</span></>,
-                    <>Click the <span className="text-white font-medium">product icon</span> for this subscription</>,
-                    <>Select <span className="text-white font-medium">Manage Membership</span> or Cancel</>,
-                    <>Confirm the cancellation</>
-                  ].map((item, index) => (
-                    <li key={index} className="flex items-start gap-3 text-slate-300">
-                      <CheckCircle2 className="w-5 h-5 text-slate-700 mt-0.5 shrink-0" />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-
-              {/* Option 2: Email */}
-              <section>
-                <div className="flex items-center gap-3 mb-4">
-                  <Mail className="w-5 h-5 text-rose-500" />
-                  <h3 className="text-xl font-bold text-white">2. Via Your Receipt Email</h3>
-                </div>
-                <p className="text-slate-400 mb-6 ml-8">
-                  No account? No problem. Use the automated link sent to your inbox.
-                </p>
-                <ul className="space-y-4 ml-8">
-                  {[
-                    <>Find your <span className="text-white font-medium">most recent receipt</span> from Gumroad</>,
-                    <>Scroll to the bottom and click <span className="text-white font-medium">Manage membership</span></>,
-                    <>Hit the <span className="text-white font-bold">Cancel</span> button on the page that opens</>
+                    <>Log in to your account at <span className="text-white font-medium">Whop.com</span></>,
+                    <>Navigate to your <span className="text-white font-medium">Hub</span> or Dashboard</>,
+                    <>Find the <span className="text-white font-medium">TradeTrace</span> membership</>,
+                    <>Click on <span className="text-white font-medium">Manage</span> or the three dots (...)</>,
+                    <>Select <span className="text-white font-medium">Cancel Membership</span> and confirm</>
                   ].map((item, index) => (
                     <li key={index} className="flex items-start gap-3 text-slate-300">
                       <CheckCircle2 className="w-5 h-5 text-slate-700 mt-0.5 shrink-0" />

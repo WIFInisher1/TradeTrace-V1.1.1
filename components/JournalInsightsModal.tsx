@@ -206,6 +206,15 @@ export const JournalInsightsModal: React.FC<JournalInsightsModalProps> = ({ jour
     }, 0);
     const avgRR = tradesWithRR.length > 0 ? totalPlannedRR / tradesWithRR.length : 0;
 
+    // Avg Winning RR Calculation
+    const winningTradesWithRR = tradesWithRR.filter(t => t.profit > 0);
+    const totalWinningRR = winningTradesWithRR.reduce((sum, t) => {
+      const risk = Math.abs(t.entry - t.stopLoss);
+      const reward = Math.abs(t.takeProfit - t.entry);
+      return sum + (reward / risk);
+    }, 0);
+    const avgWinningRR = winningTradesWithRR.length > 0 ? totalWinningRR / winningTradesWithRR.length : 0;
+
     // Sharpe Ratio
     const profits = allTrades.map(t => t.profit);
     const mean = profits.reduce((a, b) => a + b, 0) / totalTrades;
@@ -233,6 +242,7 @@ export const JournalInsightsModal: React.FC<JournalInsightsModalProps> = ({ jour
       profitFactor,
       expectancy,
       avgRR,
+      avgWinningRR,
       sharpeRatio,
       disciplineScore,
       wins: wins.length,
@@ -316,7 +326,10 @@ export const JournalInsightsModal: React.FC<JournalInsightsModalProps> = ({ jour
                   <Target className="w-6 h-6 text-indigo-500" />
                 </div>
                 <p className="text-[10px] text-slate-500 uppercase font-black mb-1">Avg Risk:Reward</p>
-                <p className="text-3xl font-black text-white">1:{stats.avgRR.toFixed(2)}</p>
+                <div className="flex flex-col">
+                  <p className="text-3xl font-black text-white">1:{stats.avgRR.toFixed(2)}</p>
+                  <p className="text-[10px] font-bold text-emerald-500 uppercase mt-1">Avg Win RR: 1:{stats.avgWinningRR.toFixed(2)}</p>
+                </div>
                 <p className="text-[10px] text-slate-600 mt-3 font-bold uppercase italic">Planned Setup Ratio</p>
               </div>
 

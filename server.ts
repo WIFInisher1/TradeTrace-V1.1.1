@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 import admin from "firebase-admin";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
+import crypto from "crypto";
 import firebaseConfig from "./firebase-applet-config.json" with { type: "json" };
 
 const __filename = fileURLToPath(import.meta.url);
@@ -21,6 +22,22 @@ function getDb() {
     firestoreDb.settings({ ignoreUndefinedProperties: true });
   }
   return firestoreDb;
+}
+
+async function logWebhook(method: string, payload: any, status: string, error?: string) {
+  try {
+    const db = getDb();
+    await db.collection("webhook_logs").add({
+      method,
+      payload,
+      event: payload?.action || payload?.type || "unknown",
+      status,
+      error: error || null,
+      timestamp: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  } catch (err) {
+    console.error("Failed to log webhook to Firestore:", err);
+  }
 }
 
 async function startServer() {
@@ -44,63 +61,98 @@ async function startServer() {
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
-  // API Route: Gumroad Webhook
-  app.post("/api/webhooks/gumroad", async (req, res) => {
-    // Gumroad sends data as application/x-www-form-urlencoded
-    const payload = req.body;
-    
-    // Log for debugging (optional)
-    console.log("Gumroad Webhook Payload:", JSON.stringify(payload, null, 2));
+  // API Route: Whop Webhook
+  app.all("/api/webhooks/whop", async (req, res) => {
+    const method = req.method;
+    const body = req.body;
+    const query = req.query;
+    const payload = method === "POST" ? body : query;
 
-    // 0. Verify the Gumroad Ping Secret (if configured)
-    // This prevents spoofed requests from malicious actors
-    const pingSecret = process.env.GUMROAD_PING_SECRET;
-    if (pingSecret && payload.verification_key !== pingSecret) {
-      console.error("Gumroad Webhook: Invalid verification key");
-      return res.status(401).send("Unauthorized: Invalid verification key");
+    console.log(`Whop Webhook (${method}):`, JSON.stringify(payload, null, 2));
+
+    // For GET requests (often used for verification or test triggers), we just log and return 200
+    if (method === "GET") {
+      await logWebhook("GET", payload, "verified");
+      return res.status(200).send("OK: Webhook verified");
     }
 
-    // 1. Verify the resource type
-    const isSale = payload.resource_name === "sale";
-    const isRefund = payload.resource_name === "refund";
-    const isSubscriptionEnded = payload.resource_name === "subscription_ended";
-    const isSubscriptionCancelled = payload.resource_name === "subscription_cancelled";
-    const isSubscriptionRestarted = payload.resource_name === "subscription_restarted";
-
-    // 2. Extract userId from custom fields
-    // Gumroad echoes back URL parameters as custom fields
-    const userId = payload.userId || payload["custom_fields[userId]"];
-    
-    if (!userId) {
-      console.error("Gumroad Webhook: No userId found in payload");
-      return res.status(400).send("No userId provided");
+    if (method !== "POST") {
+      return res.status(405).send("Method Not Allowed");
     }
+
+    const sig = req.headers["x-whop-signature"];
+    const secret = process.env.WHOP_WEBHOOK_SECRET;
+
+    // 1. Verify Signature
+    if (secret && sig) {
+      const hmac = crypto.createHmac("sha256", secret);
+      const digest = hmac.update(JSON.stringify(req.body)).digest("hex");
+      if (sig !== digest) {
+        console.error("Whop Webhook: Invalid signature");
+        await logWebhook("POST", payload, "error", "Invalid signature");
+        return res.status(401).send("Unauthorized: Invalid signature");
+      }
+    }
+
+    const event = req.body;
+    const action = event.action || event.type; // Whop uses both action and type
+    const data = event.data || {};
+    
+    // Normalize dots to underscores (e.g., payment.succeeded -> payment_succeeded)
+    const normalizedAction = (action || "").replace(/\./g, "_");
+
+    // Robust userId extraction from metadata and custom fields
+    let userId = data.metadata?.custom_userId || 
+                 data.custom_userId || 
+                 data.metadata?.userId || 
+                 data.userId || 
+                 payload.userId;
+
+    // Fallback: If no userId is found, we can try to find the user by their Whop email
+    const userEmail = data.user?.email || data.email;
 
     try {
       const db = getDb();
+      
+      // If we don't have a userId but we have an email, try to find the user in Firestore
+      if (!userId && userEmail) {
+        console.log(`Whop Webhook: No userId found, searching by email ${userEmail}...`);
+        const usersSnapshot = await db.collection("users").where("email", "==", userEmail).limit(1).get();
+        if (!usersSnapshot.empty) {
+          userId = usersSnapshot.docs[0].id;
+          console.log(`Whop Webhook: Linked email ${userEmail} to userId ${userId}`);
+        }
+      }
+
+      if (!userId) {
+        console.warn("Whop Webhook: No userId found in metadata or by email fallback.");
+        await logWebhook("POST", payload, "ignored", "No userId found");
+        return res.status(200).send("OK: No userId");
+      }
+
       const userRef = db.collection("users").doc(userId);
 
-      if (isSale || isSubscriptionRestarted) {
-        // Update user to basic plan
+      if (normalizedAction === "membership_activated" || normalizedAction === "payment_succeeded") {
         await userRef.update({
           subscription: "basic plan",
           hasHadSubscription: true,
-          gumroad_sale_id: payload.sale_id || payload.subscription_id,
+          whop_membership_id: data.id || data.membership_id,
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
-        console.log(`User ${userId} subscription active (Sale/Restart)`);
-      } else if (isRefund || isSubscriptionEnded || isSubscriptionCancelled) {
-        // Revert to no subscription on refund or expiration
+        console.log(`User ${userId} subscription activated via Whop (${normalizedAction})`);
+      } else if (normalizedAction === "membership_deactivated" || normalizedAction === "refund_created" || normalizedAction === "payment_failed") {
         await userRef.update({
           subscription: "no subscription",
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
-        console.log(`User ${userId} subscription inactive (Refund/End/Cancel)`);
+        console.log(`User ${userId} subscription deactivated via Whop (${normalizedAction})`);
       }
 
+      await logWebhook("POST", payload, "processed");
       res.status(200).send("OK");
     } catch (error: any) {
-      console.error("Gumroad Webhook Error:", error);
+      console.error("Whop Webhook Error:", error);
+      await logWebhook("POST", payload, "error", error.message);
       res.status(500).send("Internal Server Error");
     }
   });

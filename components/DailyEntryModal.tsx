@@ -1,6 +1,7 @@
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { X, ClipboardList, Plus, Trash2, Crosshair, Check, ChevronLeft, ChevronDown, ChevronUp, Image as ImageIcon, MessageSquare, Edit2, Trophy, Star, ShieldCheck, Percent, Scale, AlertCircle, History, Settings, Clock, Sparkles } from 'lucide-react';
+import { format } from 'date-fns';
 import { Button } from './Button';
 import { ImageUpload } from './ImageUpload';
 import { TradeEntry, Trade, PartialProfit, StopLossLevel, Journal } from '../types';
@@ -48,6 +49,11 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
   const [isReportExpanded, setIsReportExpanded] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [editingPartialId, setEditingPartialId] = useState<string | null>(null);
+  const [isDateConfirmed, setIsDateConfirmed] = useState(false);
+
+  const todayStr = useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
+  const isSelectedDateNotToday = date !== todayStr;
+  const hasNoTrades = trades.length === 0;
 
   const assetDropdownRef = useRef<HTMLDivElement>(null);
   const isDirtyRef = useRef(false);
@@ -603,7 +609,32 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
         </div>
 
         {/* Content Area */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-4 md:p-6">
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-3 md:p-6 relative">
+          {isSelectedDateNotToday && hasNoTrades && !isDateConfirmed && (
+            <div className="mb-4 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-300">
+              <div className="flex items-center gap-2 text-amber-500">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span className="text-[11px] font-bold uppercase tracking-wider">
+                  Not Current Date: {format(new Date(date), 'MMM d, yyyy')}
+                </span>
+              </div>
+              <div className="flex gap-2 w-full sm:w-auto">
+                <button 
+                  className="flex-1 sm:flex-none px-3 py-1.5 text-[10px] font-black uppercase text-slate-400 hover:text-white transition-colors"
+                  onClick={onClose}
+                >
+                  Go Back
+                </button>
+                <button 
+                  className="flex-1 sm:flex-none px-4 py-1.5 bg-amber-500 text-slate-950 text-[10px] font-black uppercase rounded-lg hover:bg-amber-400 transition-colors"
+                  onClick={() => setIsDateConfirmed(true)}
+                >
+                  Continue
+                </button>
+              </div>
+            </div>
+          )}
+
           {tradeToDelete && (
             <ConfirmationModal
               title="Delete Trade?"
@@ -766,7 +797,7 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
                           value={riskMode === 'percent' ? newTrade.riskPercent : (parseFloat(newTrade.riskPercent) / 100 * initialBalance).toFixed(0)}
                           onFocus={(e) => e.target.select()}
                           onChange={(e) => {
-                            const val = e.target.value;
+                            const val = e.target.value.replace(',', '.');
                             if (riskMode === 'percent') {
                               setNewTrade({...newTrade, riskPercent: val});
                             } else {
@@ -937,7 +968,7 @@ export const DailyEntryModal: React.FC<DailyEntryModalProps> = ({ date, initialD
                           type="text" 
                           value={riskMode === 'percent' ? tempEditTrade.riskPercent : (parseFloat(tempEditTrade.riskPercent) / 100 * initialBalance).toFixed(0)}
                           onChange={(e) => {
-                            const val = e.target.value;
+                            const val = e.target.value.replace(',', '.');
                             if (riskMode === 'percent') {
                               setTempEditTrade({...tempEditTrade, riskPercent: val});
                             } else {

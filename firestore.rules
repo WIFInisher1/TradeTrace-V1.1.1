@@ -103,7 +103,7 @@ service cloud.firestore {
       // Users can update their name and favorite assets, but NOT their subscription status
       return isUnchanged('subscription') && 
              isUnchanged('hasHadSubscription') && 
-             isUnchanged('gumroad_sale_id') &&
+             isUnchanged('whop_membership_id') &&
              isUnchanged('createdAt');
     }
 
@@ -117,7 +117,7 @@ service cloud.firestore {
              (!('createdAt' in data) || isValidDateString(data.createdAt) || data.createdAt is timestamp) &&
              (!('subscriptionUpdatedAt' in data) || isValidDateString(data.subscriptionUpdatedAt) || data.subscriptionUpdatedAt is timestamp) &&
              (!('hasHadSubscription' in data) || data.hasHadSubscription is bool) &&
-             (!('gumroad_sale_id' in data) || data.gumroad_sale_id is string) &&
+             (!('whop_membership_id' in data) || data.whop_membership_id is string) &&
              (!('totalFiles' in data) || data.totalFiles is number) &&
              (!('latestFile' in data) || data.latestFile is map) &&
              (!('lastSyncAt' in data) || data.lastSyncAt is timestamp) &&
@@ -249,6 +249,11 @@ service cloud.firestore {
 
     match /admins/{adminId} {
       allow read, write: if isSuperAdmin();
+    }
+
+    match /webhook_logs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false; // Server-side only
     }
   }
 }

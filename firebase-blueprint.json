@@ -13,7 +13,8 @@
         "totalFiles": { "type": "number" },
         "latestFile": { "type": "object" },
         "lastSyncAt": { "type": "string", "format": "date-time" },
-        "favouriteAssets": { "type": "array", "items": { "type": "string" } }
+        "favouriteAssets": { "type": "array", "items": { "type": "string" } },
+        "whop_membership_id": { "type": "string" }
       },
       "required": ["name", "email", "subscription", "createdAt"]
     },
@@ -49,9 +50,22 @@
         "status": { "type": "string", "enum": ["open", "closed"] },
         "timeStamp": { "type": "string" }
       }
+    },
+    "webhook_logs": {
+      "title": "Webhook Log",
+      "description": "Stores logs of incoming webhook events for debugging.",
+      "type": "object",
+      "properties": {
+        "event": { "type": "string" },
+        "method": { "type": "string" },
+        "payload": { "type": "object" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "status": { "type": "string" }
+      }
     }
   },
   "firestore": {
+    "/webhook_logs/{logId}": { "schema": "webhook_logs", "description": "Global webhook logs." },
     "/users/{userId}": { "schema": "users", "description": "User profile." },
     "/users/{userId}/journals/{journalId}": { "schema": "object", "description": "Trading journals." },
     "/users/{userId}/entries/{entryId}": { "schema": "entries", "description": "Daily trade entries." },

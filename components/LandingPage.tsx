@@ -184,7 +184,7 @@ const LandingPage: React.FC<{ onOpenFAQ?: () => void, userEmail?: string | null,
                      onClick={handleCTA}
                      className="relative w-max sm:w-auto h-12 md:h-14 px-5 md:px-8 text-sm md:text-lg rounded-2xl bg-blue-600 hover:bg-blue-500 shadow-2xl transition-all"
                    >
-                     <span className="hidden sm:inline">{userEmail ? 'View Pricing' : 'Start Your 7-Day Trial'}</span>
+                     <span className="hidden sm:inline">{userEmail ? 'View Pricing' : 'Start Your 14-Day Trial'}</span>
                      <span className="sm:hidden">{userEmail ? 'Pricing' : 'Start Free Trial'}</span>
                      <ArrowRight className="ml-2 w-4 h-4 md:w-5 md:h-5 transition-transform group-hover/btn:translate-x-1" />
                    </Button>
@@ -192,7 +192,7 @@ const LandingPage: React.FC<{ onOpenFAQ?: () => void, userEmail?: string | null,
                 {!userEmail && (
                    <div className="flex flex-col items-center sm:items-start">
                       <span className="text-[10px] font-black text-blue-500 uppercase tracking-[0.2em] animate-pulse">0$ Commitment</span>
-                      <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest leading-none">7 Days Free Trial</span>
+                      <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest leading-none">14 Days Free Trial</span>
                    </div>
                 )}
               </div>
@@ -351,7 +351,7 @@ const LandingPage: React.FC<{ onOpenFAQ?: () => void, userEmail?: string | null,
                   <h2 className="text-3xl md:text-6xl font-black text-white mb-8 tracking-tight">Ready to master your edge?</h2>
                   <p className="text-blue-100 text-base md:text-xl max-w-2xl mx-auto mb-12 px-4">
                      Join thousands of traders documenting their way to profitability. 
-                     Start your 7-day free trial today, cancel anytime.
+                     Start your 14-day free trial today, cancel anytime.
                   </p>
                   <Button 
                     onClick={handleCTA}
